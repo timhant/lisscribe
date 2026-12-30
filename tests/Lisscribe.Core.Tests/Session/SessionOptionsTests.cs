@@ -40,7 +40,7 @@ public sealed class SessionOptionsTests
     }
 
     /// <summary>
-    /// **只有录音上限与中文数字转换随档位变，别的一个都不许动。**
+    /// **只有录音上限、中文数字转换与过期阈值随档位变，别的一个都不许动。**
     ///
     /// <para>
     /// 拿「整条记录相等」当判据，而不是逐个字段点名：日后 <see cref="SessionOptions"/> 新增字段时，
@@ -53,8 +53,21 @@ public sealed class SessionOptionsTests
         var qwen3 = SessionOptions.CreateFor(AsrEngines.Qwen3Asr);
 
         Assert.Equal(
-            SessionOptions.CreateDefault() with { MaxRecordingSeconds = 25, ApplyChineseNumberItn = true },
+            SessionOptions.CreateDefault() with
+            {
+                MaxRecordingSeconds = 25,
+                ApplyChineseNumberItn = true,
+                StaleResultThreshold = TimeSpan.FromSeconds(15),
+            },
             qwen3);
+    }
+
+    /// <summary>Qwen3 识别 25 秒的长句实测要 5 到 8 秒，照 5 秒判过期就几乎句句不上屏。</summary>
+    [Fact]
+    public void CreateFor_GivesQwen3LongerBeforeAResultCountsAsStale()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(5), SessionOptions.CreateFor(AsrEngines.SenseVoice).StaleResultThreshold);
+        Assert.Equal(TimeSpan.FromSeconds(15), SessionOptions.CreateFor(AsrEngines.Qwen3Asr).StaleResultThreshold);
     }
 
     [Fact]

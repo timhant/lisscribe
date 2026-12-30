@@ -20,6 +20,21 @@ public sealed class WindowProbeTests
     private static WindowProbe Probe => new(NullLogger<WindowProbe>.Instance);
 
     [Fact]
+    public void GetProcessName_NamesTheOwningProcess_AndGivesNullForADeadWindow()
+    {
+        var probe = new WindowProbe(new RecordingLogger<WindowProbe>());
+        var window = new TestWindow("probe-process-name");
+        var handle = window.Handle;
+
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        Assert.Equal(self.ProcessName, probe.GetProcessName(handle));
+
+        window.Dispose();
+        Assert.Null(probe.GetProcessName(handle));
+        Assert.Null(probe.GetProcessName(nint.Zero));
+    }
+
+    [Fact]
     public void CanInjectInto_ForZeroHandle_IsFalse()
     {
         Assert.False(Probe.CanInjectInto(nint.Zero));

@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Lisscribe.Core.Abstractions;
 using Lisscribe.Core.Hotkey;
 using Lisscribe.Platform.Native;
@@ -22,7 +21,7 @@ namespace Lisscribe.Platform;
 /// </remarks>
 public sealed class KeyboardHook : IHotkeyHook
 {
-    /// <summary>自检轮询间隔。无事可做时它只读一个 bool，故可以查得勤些把恢复延迟压下来。</summary>
+    /// <summary>自检轮询间隔。每轮在计时器线程上扫一遍键位，泵线程上无待办时只读一个整数。</summary>
     private static readonly TimeSpan DefaultHealthCheckInterval = TimeSpan.FromSeconds(5);
 
     /// <summary>
@@ -32,6 +31,11 @@ public sealed class KeyboardHook : IHotkeyHook
     private static readonly TimeSpan DefaultCallbackOverrunThreshold = TimeSpan.FromMilliseconds(200);
 
     private static readonly TimeSpan DispatcherStopTimeout = TimeSpan.FromSeconds(2);
+
+    /// <summary>键位扫描的起止。从 0x08（退格）起，把 0x01 到 0x06 的鼠标按键排除在外，它们从不经过键盘钩子。</summary>
+    private const ushort FirstKeyboardKey = 0x08;
+
+    private const ushort LastKeyboardKey = 0xFE;
 
     /// <summary>连续这么多次重装失败才报 HookLost。一次偶发失败不该让自检自己成为单点故障。</summary>
     private const int MaxConsecutiveReinstallFailures = 3;
@@ -44,6 +48,7 @@ public sealed class KeyboardHook : IHotkeyHook
     private readonly TimeSpan _healthCheckInterval;
     private readonly TimeSpan _callbackOverrunThreshold;
     private readonly TimeSpan? _pumpStartTimeout;
+    private readonly IKeyboardHookApi _api;
 
     public KeyboardHook(
         ILogger<KeyboardHook> logger,
@@ -56,18 +61,22 @@ public sealed class KeyboardHook : IHotkeyHook
     /// <summary>
     /// <paramref name="pumpStartTimeout"/> 只为测试而开：「泵没停干净就不许撤 GC root」那一支
     /// 只在 onStart 超时时才走得到，而生产超时是 5 秒，测试造不出那个现场。
+    /// <paramref name="api"/> 同样只为测试而开，生产恒走 <see cref="KeyboardHookApi"/>。
     /// </summary>
     internal KeyboardHook(
         ILogger<KeyboardHook> logger,
         TimeSpan? healthCheckInterval,
         TimeSpan? callbackOverrunThreshold,
-        TimeSpan? pumpStartTimeout)
+        TimeSpan? pumpStartTimeout,
+        IKeyboardHookApi? api = null)
     {
         this.logger = logger.Safe();
 
         _healthCheckInterval = healthCheckInterval ?? DefaultHealthCheckInterval;
         _callbackOverrunThreshold = callbackOverrunThreshold ?? DefaultCallbackOverrunThreshold;
         _pumpStartTimeout = pumpStartTimeout;
+        _api = api ?? KeyboardHookApi.Instance;
+        _healing = new ModifierSelfHealing(_modifiers, ReadPhysicalModifiers);
     }
 
     /// <summary>
@@ -78,6 +87,7 @@ public sealed class KeyboardHook : IHotkeyHook
     private static readonly Lock RootGate = new();
 
     private readonly ModifierKeyTracker _modifiers = new();
+    private readonly ModifierSelfHealing _healing;
     private readonly Lock _lifecycle = new();
 
     private MessagePumpThread? _pump;
@@ -95,10 +105,16 @@ public sealed class KeyboardHook : IHotkeyHook
     private bool _disposed;
 
     /// <summary>
-    /// 有证据表明钩子可能已被系统摘除（自己的回调跑得太久），需要重装一次。
-    /// 置位与清位同在泵线程上——低层钩子的回调就跑在装钩子那条线程上。
+    /// 待办的重装及其原因（<see cref="HookReinstallReasons"/>），0 即没有。
+    /// 泵线程、自检计时器与会话事件三方都会置位，故一律走 <see cref="Interlocked"/>。
     /// </summary>
-    private volatile bool _reinstallPending;
+    private int _reinstallReasons;
+
+    /// <summary>回调至今被叫过多少次。供自检判断「有键按下而回调一次没来」。</summary>
+    private long _callbackCount;
+
+    /// <summary>1 即有一轮键位扫描正在跑。计时器回调可能重叠，而扫描只许一轮一轮来。</summary>
+    private int _scanning;
 
     private volatile int _pendingForcedInstallFailures;
 
@@ -165,7 +181,7 @@ public sealed class KeyboardHook : IHotkeyHook
     internal int ConsecutiveReinstallFailures => _consecutiveReinstallFailures;
 
     /// <summary>同上。</summary>
-    internal bool ReinstallPending => _reinstallPending;
+    internal bool ReinstallPending => Volatile.Read(ref _reinstallReasons) != 0;
 
     /// <summary>
     /// 主键是否仍被按住。
@@ -180,7 +196,7 @@ public sealed class KeyboardHook : IHotkeyHook
     /// </remarks>
     public bool IsMainKeyPhysicallyDown =>
         _mainKeyHeld
-        || (_mainKeyCode != 0 && (User32.GetAsyncKeyState(_mainKeyCode) & 0x8000) != 0);
+        || (_mainKeyCode != 0 && (_api.GetAsyncKeyState(_mainKeyCode) & 0x8000) != 0);
 
     /// <summary>
     /// 放行态。真正的判定在 <see cref="HotkeyMatcher.PassThrough"/> 上，本类只做转发 + 记住当前值
@@ -227,9 +243,9 @@ public sealed class KeyboardHook : IHotkeyHook
 
             // 三个自检状态必须一起清，否则跨 Stop→Start 泄漏：重装失败计数带着旧值进入新一轮，
             // 重启后第一次偶发失败就凑够 MaxConsecutiveReinstallFailures 报 HookLost；
-            // _reinstallPending 泄漏则让第一次自检无条件拆装一次健康钩子。配置窗改热键必走这条路。
+            // _reinstallReasons 泄漏则让第一次自检无条件拆装一次健康钩子。配置窗改热键必走这条路。
             _hookLostReported = false;
-            _reinstallPending = false;
+            Volatile.Write(ref _reinstallReasons, 0);
             _consecutiveReinstallFailures = 0;
 
             _callback = HandleCallback;
@@ -262,8 +278,11 @@ public sealed class KeyboardHook : IHotkeyHook
 
             _pump = pump;
 
+            // 探测器每次启动新建一个：装钩子之前按过的键不能算作它失灵的证据。
+            var detector = new SilentRemovalDetector();
+
             _healthCheck = new Timer(
-                _ => RequestHealthCheck(),
+                _ => RequestHealthCheck(detector),
                 state: null,
                 dueTime: _healthCheckInterval,
                 period: _healthCheckInterval);
@@ -292,14 +311,16 @@ public sealed class KeyboardHook : IHotkeyHook
     }
 
     /// <summary>
-    /// 修饰键状态表重同步。只做名字说的事，不碰主键按住态——要复位那个请调
+    /// 修饰键状态表重同步，只撤不添（理由见 <see cref="ModifierKeyTracker.KeepOnly"/>）。只做名字说的事，不碰主键按住态——要复位那个请调
     /// <see cref="ForgetHeldMainKey"/>，两者该挂的事件不同。
     /// </summary>
     /// <remarks>
     /// 由前台窗口变化驱动。在钩子回调之外调 GetAsyncKeyState 是合法的，且修饰键一律被放行，
     /// 故它们在那张表里是准的。
     /// </remarks>
-    public void ResyncModifiers()
+    public void ResyncModifiers() => _modifiers.KeepOnly(ReadPhysicalModifiers());
+
+    private ModifierKeys ReadPhysicalModifiers()
     {
         var state = ModifierKeys.None;
 
@@ -307,13 +328,13 @@ public sealed class KeyboardHook : IHotkeyHook
                  [ModifierKeys.Ctrl, ModifierKeys.Alt, ModifierKeys.Shift, ModifierKeys.Win])
         {
             if (VirtualKey.GetBothSides(modifier)
-                .Any(code => (User32.GetAsyncKeyState(code) & 0x8000) != 0))
+                .Any(code => (_api.GetAsyncKeyState(code) & 0x8000) != 0))
             {
                 state |= modifier;
             }
         }
 
-        _modifiers.Resync(state);
+        return state;
     }
 
     /// <summary>
@@ -333,6 +354,31 @@ public sealed class KeyboardHook : IHotkeyHook
 
         _matcher?.Reset();
     }
+
+    /// <summary>清空修饰键表，挂会话中断。锁屏后修饰键的 KEYUP 不再送达，不清就粘住，Win+L 的 Win 正是如此。</summary>
+    /// <remarks>不按物理状态校正：锁屏那一刻 Win 往往还按着，照抄就把它留下了。</remarks>
+    public void ForgetModifiers() => _modifiers.Reset();
+
+    /// <summary>用户回来了：撤掉粘住的修饰键，并请求在泵线程上重装一次钩子。钩子没在跑时什么也不做。</summary>
+    /// <remarks>
+    /// 休眠与锁屏期间系统可能悄悄摘掉钩子，而程序端零证据，故回来时无条件重装。
+    /// 只置位加投递，不抢本类的生命周期锁：<see cref="Stop"/> 持着它 Join 派发线程，抢它会把会话事件线程一起堵住。
+    /// </remarks>
+    public void RecoverAfterUserReturned()
+    {
+        if (_pump is null)
+        {
+            return;
+        }
+
+        _modifiers.KeepOnly(ReadPhysicalModifiers());
+
+        RequestReinstall(HookReinstallReasons.UserReturned);
+        PostHealthCheck();
+    }
+
+    private void RequestReinstall(HookReinstallReasons reason) =>
+        Interlocked.Or(ref _reinstallReasons, (int)reason);
 
     /// <summary>调用方须已持有 _lifecycle。</summary>
     private void StopCore()
@@ -407,12 +453,7 @@ public sealed class KeyboardHook : IHotkeyHook
 
         InstallGateForTest?.Wait(TimeSpan.FromSeconds(30));
 
-        // hMod 传 0 可行，流传甚广的 ERROR_HOOK_NEEDS_HMOD(1428) 不复现。
-        var handle = User32.SetWindowsHookEx(User32.WH_KEYBOARD_LL, _callback!, nint.Zero, 0);
-
-        error = handle == nint.Zero ? Marshal.GetLastWin32Error() : 0;
-
-        return handle;
+        return _api.Install(_callback!, out error);
     }
 
     private void InstallHook()
@@ -433,7 +474,7 @@ public sealed class KeyboardHook : IHotkeyHook
     {
         if (_hookHandle != nint.Zero)
         {
-            User32.UnhookWindowsHookEx(_hookHandle);
+            _api.Uninstall(_hookHandle);
 
             _hookHandle = nint.Zero;
         }
@@ -443,7 +484,60 @@ public sealed class KeyboardHook : IHotkeyHook
     /// 计时器回调跑在线程池线程上，不能在这里直接重装钩子——那样换来的钩子句柄有效、
     /// lastError = 0，回调却再也不触发。这里只负责把活儿派回泵线程。
     /// </summary>
-    private void RequestHealthCheck()
+    private void RequestHealthCheck(SilentRemovalDetector detector)
+    {
+        LookForSilentRemoval(detector);
+        PostHealthCheck();
+    }
+
+    /// <summary>
+    /// 系统有键按下而回调一次没来，即疑钩子已被悄悄摘除。跑在计时器线程上，不占泵线程，也不注入按键。
+    /// </summary>
+    /// <remarks>
+    /// 依据是 GetAsyncKeyState 最低位「自上次查询以来按过」。MSDN 明说别的程序查询会把它清掉，
+    /// 故这一条会漏报，但漏掉的下一次按键还会再补上，而误报的代价只是多装一次。
+    /// </remarks>
+    private void LookForSilentRemoval(SilentRemovalDetector detector)
+    {
+        if (Interlocked.Exchange(ref _scanning, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (detector.Observe(() => Interlocked.Read(ref _callbackCount), ScanPressedKeys))
+            {
+                RequestReinstall(HookReinstallReasons.SuspectedSilentRemoval);
+            }
+        }
+        catch (Exception ex)
+        {
+            // 计时器回调里逃逸的异常是进程级后果。
+            logger.LogError(ex, "检查钩子是否被静默摘除时出错");
+        }
+        finally
+        {
+            Volatile.Write(ref _scanning, 0);
+        }
+    }
+
+    /// <summary>
+    /// 自上次扫描以来有没有键按下过。一个也不许提前返回：没扫到的键，那一位会留到下一轮变成误报。
+    /// </summary>
+    private bool ScanPressedKeys()
+    {
+        var pressed = false;
+
+        for (var code = FirstKeyboardKey; code <= LastKeyboardKey; code++)
+        {
+            pressed |= (_api.GetAsyncKeyState(code) & 1) != 0;
+        }
+
+        return pressed;
+    }
+
+    private void PostHealthCheck()
     {
         try
         {
@@ -457,7 +551,7 @@ public sealed class KeyboardHook : IHotkeyHook
     }
 
     /// <summary>
-    /// 只在泵线程上跑。有证据才动手，没证据一个系统调用都不发——无条件定期重装的代价是
+    /// 只在泵线程上跑。有证据才动手，没证据在本线程上一个系统调用都不发——无条件定期重装的代价是
     /// 那两次系统调用之间热键完全不设防，且每次都把本进程的钩子挪到链首、扰动别的程序。
     /// </summary>
     /// <remarks>
@@ -468,16 +562,27 @@ public sealed class KeyboardHook : IHotkeyHook
     /// </remarks>
     private void CheckHookAlive()
     {
-        if (_hookHandle == nint.Zero || _hookLostReported || !_reinstallPending)
+        if (_hookHandle == nint.Zero || _hookLostReported)
         {
             return;
         }
 
-        _reinstallPending = false;
+        var decision = HookReinstallPolicy.Decide(
+            (HookReinstallReasons)Volatile.Read(ref _reinstallReasons),
+            _mainKeyHeld,
+            Stopwatch.GetElapsedTime(_pressedAtTimestamp));
+
+        if (decision is HookReinstallDecision.Idle or HookReinstallDecision.Defer)
+        {
+            return;
+        }
+
+        // 判定之后新添的原因一并取走，装一次就都兑现了。
+        var reasons = (HookReinstallReasons)Interlocked.Exchange(ref _reinstallReasons, 0);
 
         // 系统若已把钩子静默摘除，Unhook 会失败（err 1404 ERROR_INVALID_HOOK_HANDLE），
         // 这正是我们要的信号。
-        var stillValid = User32.UnhookWindowsHookEx(_hookHandle);
+        var stillValid = _api.Uninstall(_hookHandle);
 
         // 新句柄先落局部变量，成功才写回字段。直接写 _hookHandle 时一次失败就把它写成 0，
         // 而本方法第一句就从守卫返回，_consecutiveReinstallFailures 永停在 1、HookLost 不可达，
@@ -491,7 +596,7 @@ public sealed class KeyboardHook : IHotkeyHook
             _consecutiveReinstallFailures++;
 
             // 留着待办，下一轮再试。一次失败就永不重试会让自检自己成为单点故障。
-            _reinstallPending = true;
+            RequestReinstall(reasons);
 
             if (_consecutiveReinstallFailures < MaxConsecutiveReinstallFailures)
             {
@@ -516,10 +621,20 @@ public sealed class KeyboardHook : IHotkeyHook
         _hookHandle = reinstalled;
         _consecutiveReinstallFailures = 0;
 
-        if (!stillValid)
+        if (stillValid)
         {
-            logger.LogWarning("检出钩子曾被系统摘除（回调超时所致），已重新安装");
+            // 疑似静默摘除却走到这里，就是误报，靠这条日志看得出来。
+            logger.LogInformation(
+                "钩子已重装（{Reasons}），旧钩子此前仍有效", HookReinstallPolicy.Describe(reasons));
+        }
+        else
+        {
+            logger.LogWarning(
+                "检出钩子曾被系统摘除（{Reasons}），已重新安装", HookReinstallPolicy.Describe(reasons));
+        }
 
+        if (!stillValid || decision == HookReinstallDecision.ProceedAndForgetHeldKey)
+        {
             // 摘除期间发生的 KEYUP 一条也没看见，「主键还按着」这个信念已经不可信。
             // 不复位它，用户的下一次热键会被静默吞掉。
             ForgetHeldMainKey();
@@ -537,7 +652,9 @@ public sealed class KeyboardHook : IHotkeyHook
         // 此处逃逸的异常一样是进程当场终结。
         try
         {
-            if (_reinstallPending)
+            var pending = (HookReinstallReasons)Volatile.Read(ref _reinstallReasons);
+
+            if (pending.HasFlag(HookReinstallReasons.CallbackOverrun))
             {
                 return;
             }
@@ -549,7 +666,7 @@ public sealed class KeyboardHook : IHotkeyHook
                 return;
             }
 
-            _reinstallPending = true;
+            RequestReinstall(HookReinstallReasons.CallbackOverrun);
 
             logger.LogWarning(
                 "钩子回调耗时 {Elapsed}ms，已达重装阈值，系统可能已把钩子摘除，已安排重装",
@@ -569,6 +686,9 @@ public sealed class KeyboardHook : IHotkeyHook
         // （0xC000041D STATUS_FATAL_USER_CALLBACK_EXCEPTION），故整段包住。
         var startedAt = Stopwatch.GetTimestamp();
 
+        // 必须排在一切过滤之前：自己注入的键同样会在系统里留下「按过」，漏计就成了静默摘除的假证据。
+        Interlocked.Increment(ref _callbackCount);
+
         try
         {
             return Evaluate(nCode, wParam, lParam);
@@ -585,7 +705,7 @@ public sealed class KeyboardHook : IHotkeyHook
             }
 
             // 出错时放行而不是吞掉：吞掉意味着用户的按键凭空消失。
-            return User32.CallNextHookEx(nint.Zero, nCode, wParam, lParam);
+            return _api.CallNext(nCode, wParam, lParam);
         }
         finally
         {
@@ -597,14 +717,14 @@ public sealed class KeyboardHook : IHotkeyHook
     {
         if (nCode < 0 || lParam == nint.Zero)
         {
-            return User32.CallNextHookEx(nint.Zero, nCode, wParam, lParam);
+            return _api.CallNext(nCode, wParam, lParam);
         }
 
         var matcher = _matcher;
 
         if (matcher is null)
         {
-            return User32.CallNextHookEx(nint.Zero, nCode, wParam, lParam);
+            return _api.CallNext(nCode, wParam, lParam);
         }
 
         // Unsafe.Read 而非 Marshal.PtrToStructure：后者每次调用分配 40 字节，而这是回调里唯一
@@ -616,7 +736,7 @@ public sealed class KeyboardHook : IHotkeyHook
         // KEYEVENTF_UNICODE 形态的注入在钩子里 vkCode = VK_PACKET(0xE7)，按码分派认不出它。
         if (data.dwExtraInfo == (nuint)User32.LisscribeInjectedTag)
         {
-            return User32.CallNextHookEx(nint.Zero, nCode, wParam, lParam);
+            return _api.CallNext(nCode, wParam, lParam);
         }
 
         var message = (int)wParam;
@@ -625,7 +745,7 @@ public sealed class KeyboardHook : IHotkeyHook
 
         if (!isKeyDown && !isKeyUp)
         {
-            return User32.CallNextHookEx(nint.Zero, nCode, wParam, lParam);
+            return _api.CallNext(nCode, wParam, lParam);
         }
 
         var code = (ushort)data.vkCode;
@@ -643,10 +763,18 @@ public sealed class KeyboardHook : IHotkeyHook
                 _modifiers.OnKeyUp(modifier.Value);
             }
 
-            return User32.CallNextHookEx(nint.Zero, nCode, wParam, lParam);
+            return _api.CallNext(nCode, wParam, lParam);
         }
 
-        switch (matcher.Evaluate(VirtualKey.GetName(code), isKeyDown, _modifiers.Current))
+        var action = _healing.Evaluate(matcher, VirtualKey.GetName(code), isKeyDown, out var correction);
+
+        if (correction is { } corrected)
+        {
+            logger.LogInformation(
+                "修饰键表与物理状态不符，已由 {Before} 校正为 {After}", corrected.Before, corrected.After);
+        }
+
+        switch (action)
         {
             case KeyAction.SuppressAndPress:
                 // 先补中间键，再干别的：这一下把主键吞掉之后，系统看到的就是一次孤立的修饰键按放。
@@ -669,7 +797,7 @@ public sealed class KeyboardHook : IHotkeyHook
                 return 1;
 
             default:
-                return User32.CallNextHookEx(nint.Zero, nCode, wParam, lParam);
+                return _api.CallNext(nCode, wParam, lParam);
         }
     }
 
@@ -691,13 +819,13 @@ public sealed class KeyboardHook : IHotkeyHook
         try
         {
             var inputs = InputBuilder.BuildNeutralTap();
-            var sent = User32.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+            var sent = _api.SendInput(inputs, out var sendError);
 
             if (sent != inputs.Length)
             {
                 logger.LogWarning(
                     "补中间键失败，只发出 {Sent}/{Total} 个事件，Win32 错误码 {Error}",
-                    sent, inputs.Length, Marshal.GetLastWin32Error());
+                    sent, inputs.Length, sendError);
             }
         }
         catch (Exception ex)

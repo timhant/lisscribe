@@ -275,8 +275,8 @@ public sealed class KeyboardHookTests : IDisposable
     public void AHealthyHook_IsNotTornDownWithoutEvidenceOfTrouble()
     {
         // 无条件定期 Unhook + SetWindowsHookEx 的话，那两次系统调用之间热键完全不设防——默认热键
-        // Ctrl+Alt+Space 若正好撞上，会往用户文档里漏一个空格。只有「我们自己的回调超时了」才构成
-        // 动手的理由。
+        // Ctrl+Alt+Space 若正好撞上，会往用户文档里漏一个空格。只有出了证据才构成
+        // 动手的理由，好端端按了键而回调也都到了，不算证据。
         //
         // 超时阈值显式设成一小时，把「没有证据」这个前提坐实：用生产默认值（200ms）时本条 6/6 转红，
         // 因为整套测试并发跑时一次阻塞式 GC 就能把某次回调拖过 200ms，那种情况下重装是对的反应，
@@ -514,9 +514,9 @@ public sealed class KeyboardHookTests : IDisposable
     }
 
     [Fact]
-    public void ResyncModifiers_PicksUpAModifierThatWasAlreadyDownBeforeTheHookStarted()
+    public void AModifierAlreadyDownBeforeTheHookStarted_IsPickedUpByTheMainKeyItself()
     {
-        // ResyncModifiers 的本职：上面两条只断言它「不该做什么」，把方法体改成无条件 return 也不红。
+        // 主键到来时的自愈，在真的异步键状态表上走一遍。假系统那半在 KeyboardHookRecoveryTests。
         // 现场是钩子起来之前 Ctrl 就按住了，那次 KEYDOWN 钩子根本没看见，修饰键表里是空的。
         using var hook = NewHook();
         var log = new EventLog(hook);
@@ -526,19 +526,12 @@ public sealed class KeyboardHookTests : IDisposable
         {
             hook.Start(Combination);
 
-            // 阴性对照：还没重同步，钩子以为没按修饰键，这次 F13 不构成热键。
-            SynthesizedInput.Send(0, (SynthesizedInput.VK_F13, false));
-            SynthesizedInput.Send(0, (SynthesizedInput.VK_F13, true));
-            Thread.Sleep(250);
-            Assert.Empty(log.Names);
-
-            hook.ResyncModifiers();
 
             SynthesizedInput.Send(0, (SynthesizedInput.VK_F13, false));
             SynthesizedInput.Send(0, (SynthesizedInput.VK_F13, true));
 
             Assert.True(WaitFor(() => log.Names.Count >= 2, Patience),
-                $"重同步之后钩子仍不知道 Ctrl 按着，只收到 {log.Describe()}");
+                $"主键到来后钩子仍不知道 Ctrl 按着，只收到 {log.Describe()}");
             Assert.Equal(["Pressed", "Released"], log.Names);
         }
         finally

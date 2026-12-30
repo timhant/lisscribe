@@ -18,7 +18,7 @@
 | 存活自检重装之后钩子仍然活着 | `TheHealthCheck_ReinstallsTheHookWithoutKillingIt` |
 | 按住期间 `IsMainKeyPhysicallyDown` 为真 | `IsMainKeyPhysicallyDown_IsTrueWhileTheSwallowedMainKeyIsHeld` |
 | 一个进程内可并存两个钩子 | `TwoHooksInTheSameProcess_BothWork` |
-| 重同步修饰键能认出钩子起来前就按下的修饰键 | `ResyncModifiers_PicksUpAModifierThatWasAlreadyDownBeforeTheHookStarted` |
+| 主键到来时能认出钩子起来前就按下的修饰键 | `AModifierAlreadyDownBeforeTheHookStarted_IsPickedUpByTheMainKeyItself` |
 | 重同步修饰键**不会**截断按住中的会话 | `ResyncModifiers_WhileTheHotkeyIsHeld_DoesNotCutTheSessionShort` |
 | 连续三次重装失败必报 `HookLost` | `ThreeConsecutiveReinstallFailures_ReportHookLost` |
 | 重启钩子不带过上一轮的自检状态 | `RestartingTheHook_DoesNotCarryOver*` |
@@ -124,7 +124,7 @@
       做法：把 `LowLevelHooksTimeout` 临时改成 100（注销重登才生效），再在 `HandleCallback`
       里临时 `Thread.Sleep(2000)`，然后按几次热键。
       判据：热键先失灵；随后在一个自检周期（默认 5 秒）内恢复；日志先出现
-      「钩子回调耗时 …ms，已达重装阈值」，再出现「检出钩子曾被系统摘除（回调超时所致），
+      「钩子回调耗时 …ms，已达重装阈值」，再出现「检出钩子曾被系统摘除（回调超时），
       已重新安装」。**验完务必把注册表值和临时 Sleep 都撤掉。**
 
 - [ ] **D4 丢一次 KEYUP 之后不会连累下一次。** 承接 D3 或 B2：在钩子被摘除 / 切 secure desktop

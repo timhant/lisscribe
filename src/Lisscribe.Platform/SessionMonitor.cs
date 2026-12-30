@@ -25,8 +25,8 @@ namespace Lisscribe.Platform;
 /// 焦点若落回自家窗口，那一次该做的重同步就被跳过了，且这个事件从此在进程内无法被自动化验证。
 /// </para>
 /// <para>
-/// 三个事件没有一个在 UI 线程上：<see cref="ForegroundWindowChanged"/> 在本类自己的泵线程，
-/// <see cref="SessionLocked"/> 与 <see cref="SystemSuspending"/> 在 <c>SystemEvents</c> 自己的
+/// 四个事件没有一个在 UI 线程上：<see cref="ForegroundWindowChanged"/> 在本类自己的泵线程，
+/// <see cref="SessionLocked"/>、<see cref="SystemSuspending"/> 与 <see cref="UserReturned"/> 在 <c>SystemEvents</c> 自己的
 /// 线程。订阅者若要动 Avalonia 的任何东西，必须自己 <c>Dispatcher.UIThread.Post</c>。
 /// </para>
 /// <para>
@@ -86,6 +86,9 @@ public sealed class SessionMonitor : ISessionMonitor
     public event EventHandler? SessionLocked;
 
     public event EventHandler? SystemSuspending;
+
+    /// <summary>解锁、休眠恢复、控制台或远程重新接入。组合根把它接到 <c>KeyboardHook.RecoverAfterUserReturned()</c>。</summary>
+    public event EventHandler? UserReturned;
 
     /// <summary>
     /// 前台窗口变化——供组合根触发 <c>KeyboardHook.ResyncModifiers()</c>。
@@ -344,14 +347,28 @@ public sealed class SessionMonitor : ISessionMonitor
     /// <c>catch (Exception)</c>。它仍要留着，理由变成两条：那是别人实现里的细节不是契约，
     /// 随时可以变；而且没有它连日志都没有——订阅者悄悄炸了，我们一个字都不知道。
     /// </summary>
-    private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
+    private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e) => HandleSessionSwitch(e.Reason);
+
+    /// <summary>与事件参数脱开，供测试直接喂原因，不必往桌面投消息。</summary>
+    internal void HandleSessionSwitch(SessionSwitchReason reason)
     {
         try
         {
-            // 只认「用户离开了这台机器」的那几种。解锁 / 远程接入也是 SessionSwitch，
-            // 不过滤就会在用户回到机器前的那一刻取消他刚开口的这次录音。
+            // 回来与离开分报两个事件。解锁若也报 SessionLocked，就会取消用户刚开口的这次录音。
+            if (reason is SessionSwitchReason.SessionUnlock
+                or SessionSwitchReason.ConsoleConnect
+                or SessionSwitchReason.RemoteConnect)
+            {
+                _logger.LogInformation("会话恢复：{Reason}", reason);
+
+                UserReturned?.Invoke(this, EventArgs.Empty);
+
+                return;
+            }
+
+            // 余下的只认「用户离开了这台机器」那几种。
             if (
-                e.Reason is not (SessionSwitchReason.SessionLock
+                reason is not (SessionSwitchReason.SessionLock
                 or SessionSwitchReason.SessionLogoff
                 or SessionSwitchReason.RemoteDisconnect
                 or SessionSwitchReason.ConsoleDisconnect)
@@ -363,7 +380,7 @@ public sealed class SessionMonitor : ISessionMonitor
             // 这一句挡在 Invoke 前面，它抛出就等于把事件静默吃掉：ForgetHeldMainKey 不跑 →
             // 锁屏后主键卡在 held → 用户解锁后下一次热键被静默吞掉。不靠「挪到 Invoke 之后」
             // 解决——那样订阅者一抛就丢日志，只是换了个洞；靠的是构造函数里那道 Safe()。
-            _logger.LogInformation("会话中断：{Reason}", e.Reason);
+            _logger.LogInformation("会话中断：{Reason}", reason);
 
             SessionLocked?.Invoke(this, EventArgs.Empty);
         }
@@ -373,12 +390,24 @@ public sealed class SessionMonitor : ISessionMonitor
         }
     }
 
-    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e) => HandlePowerMode(e.Mode);
+
+    /// <summary>同上，供测试直接喂。</summary>
+    internal void HandlePowerMode(PowerModes mode)
     {
         try
         {
-            // Resume / StatusChange 不算——只有「即将睡下去」才意味着 KEYUP 再也不会来。
-            if (e.Mode != PowerModes.Suspend)
+            if (mode == PowerModes.Resume)
+            {
+                _logger.LogInformation("系统已从休眠恢复");
+
+                UserReturned?.Invoke(this, EventArgs.Empty);
+
+                return;
+            }
+
+            // StatusChange 不算——只有「即将睡下去」才意味着 KEYUP 再也不会来。
+            if (mode != PowerModes.Suspend)
             {
                 return;
             }

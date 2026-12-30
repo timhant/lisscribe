@@ -18,6 +18,9 @@ public interface IWindowProbe
     /// </remarks>
     string Describe(nint window);
 
+    /// <summary>窗口所属进程的名字（不带 .exe），取不到时返回 null。供选路用，实现方须保证不抛。</summary>
+    string? GetProcessName(nint window);
+
     /// <summary>
     /// 这个窗口所在的线程此刻是不是正处在菜单模式（菜单栏被键盘激活、系统菜单或弹出菜单开着）。
     /// </summary>

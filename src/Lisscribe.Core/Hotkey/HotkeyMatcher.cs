@@ -69,6 +69,17 @@ public sealed class HotkeyMatcher(HotkeyCombination combination)
         _mainKeyHeld = false;
     }
 
+    /// <summary>
+    /// 这次按键是不是「主键新按下、只差修饰键不对」。只有这一种情形值得去问一次物理修饰键状态，
+    /// 按住不放的重复投递与放行态都不算。
+    /// </summary>
+    public bool IsRejectedOnlyByModifiers(string keyName, bool isKeyDown, ModifierKeys activeModifiers) =>
+        isKeyDown
+        && !_passThrough
+        && !_mainKeyHeld
+        && activeModifiers != _combination.Modifiers
+        && string.Equals(keyName, _combination.MainKey, StringComparison.OrdinalIgnoreCase);
+
     public KeyAction Evaluate(string keyName, bool isKeyDown, ModifierKeys activeModifiers)
     {
         // 修饰键一律放行。吞掉它们会让用户按 Ctrl 时所有应用失灵。

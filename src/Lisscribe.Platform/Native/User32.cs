@@ -221,6 +221,25 @@ internal static partial class User32
     public static partial bool SetLayeredWindowAttributes(
         nint hWnd, uint crKey, byte bAlpha, uint dwFlags);
 
+    /// <summary><see cref="SetWindowPos"/> 的 hWndInsertAfter：放到所有置顶窗口的最上面。</summary>
+    public const nint HWND_TOPMOST = -1;
+
+    public const uint SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOMOVE = 0x0002;
+    public const uint SWP_NOACTIVATE = 0x0010;
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetWindowPos(
+        nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+
+    /// <summary>传 0 取整块屏幕（含所有显示器）的 DC。用完必须 <see cref="ReleaseDC"/>。</summary>
+    [LibraryImport("user32.dll")]
+    public static partial nint GetDC(nint window);
+
+    [LibraryImport("user32.dll")]
+    public static partial int ReleaseDC(nint window, nint deviceContext);
+
     /// <summary>
     /// 原生原型是 BOOL，此处故意声明成 int。GetMessage 有三种返回：&gt;0 收到消息、
     /// 0 收到 WM_QUIT、-1 出错。声明成 bool 时 -1 被封送成 <c>true</c>，于是消息泵的

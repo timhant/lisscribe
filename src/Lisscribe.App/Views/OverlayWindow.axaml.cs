@@ -1,5 +1,7 @@
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Platform;
 using Lisscribe.App.ViewModels;
 using Lisscribe.Core.Abstractions;
@@ -34,7 +36,7 @@ namespace Lisscribe.App.Views;
 /// 包起来等于把「接线错了」变成「悬浮条有时候不消失」。
 /// </para>
 /// </remarks>
-public sealed partial class OverlayWindow : Window
+public sealed partial class OverlayWindow : Window, IOverlaySurface
 {
     /// <summary>距工作区边缘 16px。这是 DIP，高 DPI 屏上要乘 <c>Screen.Scaling</c>。</summary>
     public const int MarginDip = 16;
@@ -110,6 +112,40 @@ public sealed partial class OverlayWindow : Window
         _screens.Changed += OnScreensChanged;
     }
 
+    public nint Handle => TryGetPlatformHandle()?.Handle ?? nint.Zero;
+
+    /// <summary>重新置顶落在 <see cref="OnOpened"/> 里，每次 Show 都会走到。</summary>
+    public void Redraw()
+    {
+        Hide();
+        Show();
+    }
+
+    /// <summary>取状态点中心：它是不透明纯色，颜色随状态走，屏幕上看得见它就是看得见悬浮条。</summary>
+    public OverlaySample? Sample()
+    {
+        if (!IsVisible || StatusDot.Fill is not ISolidColorBrush { Color: { A: byte.MaxValue } expected })
+        {
+            return null;
+        }
+
+        var center = StatusDot.PointToScreen(
+            new Point(StatusDot.Bounds.Width / 2, StatusDot.Bounds.Height / 2));
+
+        var actual = OverlayWindowProbe.ReadScreenPixel(center.X, center.Y);
+
+        return new OverlaySample(
+            expected,
+            actual is { } color ? OverlayPixelJudge.FromColorRef(color) : null,
+            OverlayWindowProbe.ReadCloaked(Handle));
+    }
+
+    public void Retire()
+    {
+        StopFollowing();
+        Hide();
+    }
+
     /// <summary>
     /// 按主屏工作区重算落点。公开是因为它有一个外部触发源（显示器变化），
     /// 而不是因为调用方需要挑时机。
@@ -162,6 +198,12 @@ public sealed partial class OverlayWindow : Window
             if (handle != nint.Zero)
             {
                 _styler.MakeClickThrough(handle);
+
+                // 别的置顶窗口可能后来居上，每次显示都重新排到最上面。失败只留痕，不耽误显示。
+                if (!_styler.TryBringToTop(handle, out var error))
+                {
+                    _logger.LogWarning("悬浮条重新置顶失败，Win32 错误码 {Error}", error);
+                }
             }
             else
             {
@@ -188,9 +230,15 @@ public sealed partial class OverlayWindow : Window
     {
         // 刻意不退 Opened：同实例的处理器本就不泄漏，留着它只为一件事——Close() 之后若有人再
         // Show()，四个扩展样式至少还会被重设一次。
-        // 别把这当成「支持重开」：下面三行退掉的东西不会回来，重开得到的是个半死窗口。
-        // 本类的契约是 Close 即终态；真要支持重开，该做的是把这三行一起挪到别处。
+        // 别把这当成「支持重开」：下面退掉的东西不会回来，重开得到的是个半死窗口。
+        // 本类的契约是 Close 即终态。真要支持重开，该做的是把它们一起挪到别处。
         Closed -= OnClosed;
+        StopFollowing();
+    }
+
+    /// <summary>不再跟随 ViewModel 与显示器变化。重复调用无害。</summary>
+    private void StopFollowing()
+    {
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _screens.Changed -= OnScreensChanged;
     }

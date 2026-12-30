@@ -50,4 +50,32 @@ public static class OverlayWindowProbe
             layeredSet,
             layeredSet ? alpha : (byte)0);
     }
+
+    /// <summary>屏幕上那一点此刻真正的颜色（COLORREF，0x00BBGGRR），取不到时返回 null。坐标是物理像素。</summary>
+    public static uint? ReadScreenPixel(int x, int y)
+    {
+        var screen = User32.GetDC(nint.Zero);
+
+        if (screen == nint.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            var color = Gdi32.GetPixel(screen, x, y);
+
+            return color == Gdi32.CLR_INVALID ? null : color;
+        }
+        finally
+        {
+            _ = User32.ReleaseDC(nint.Zero, screen);
+        }
+    }
+
+    /// <summary>窗口被 DWM 藏起的原因码，0 即没被藏，问不出来时返回 null。</summary>
+    public static int? ReadCloaked(nint window) =>
+        Dwmapi.DwmGetWindowAttribute(window, Dwmapi.DWMWA_CLOAKED, out var cloaked, sizeof(int)) == 0
+            ? cloaked
+            : null;
 }

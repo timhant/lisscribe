@@ -1,5 +1,6 @@
 using Lisscribe.Core.Abstractions;
 using Lisscribe.Core.Config;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Lisscribe.Platform.Tests;
@@ -17,12 +18,106 @@ public sealed class CompositeTextInjectorTests
     private static OutputSection Output(string mode) =>
         new(mode, RestoreClipboard: true, TrimTrailingPunctuation: true, TrimPunctuationMaxChars: 8);
 
+    private static CompositeTextInjector NewComposite(
+        string mode, ITextInjector sendInput, ITextInjector clipboard,
+        IWindowProbe? probe = null, ILogger<CompositeTextInjector>? logger = null) =>
+        new(Output(mode), sendInput, clipboard, probe ?? new ProcessNameProbe(() => "notepad"),
+            logger ?? new RecordingLogger<CompositeTextInjector>());
+
+    [Theory]
+    [InlineData("Orca")]
+    [InlineData("ORCA.EXE")]
+    public async Task InSendInputMode_AListedTerminal_IsPastedInto(string processName)
+    {
+        var sendInput = new RecordingInjector(InjectResult.Ok);
+        var clipboard = new RecordingInjector(InjectResult.Ok);
+        var logger = new RecordingLogger<CompositeTextInjector>();
+        var composite = NewComposite(
+            "SendInput", sendInput, clipboard, new ProcessNameProbe(() => processName), logger);
+
+        await composite.InjectAsync("文本", 0x1234, CancellationToken.None);
+
+        // 真目标原样传下去：要的是粘贴，不是只复制。
+        Assert.Equal([("文本", 0x1234)], clipboard.Calls);
+        Assert.Empty(sendInput.Calls);
+
+        Assert.Equal(1, logger.CountOf(LogLevel.Information));
+        Assert.Contains(processName, logger.Describe());
+
+        // 识别出的文字不许进日志。
+        Assert.DoesNotContain("文本", logger.Describe());
+    }
+
+    [Fact]
+    public async Task InSendInputMode_WhenTheProcessNameIsUnknown_StaysWithSendInput()
+    {
+        var sendInput = new RecordingInjector(InjectResult.Ok);
+        var clipboard = new RecordingInjector(InjectResult.Ok);
+
+        await NewComposite("SendInput", sendInput, clipboard, new ProcessNameProbe(() => null))
+            .InjectAsync("文本", 0x1234, CancellationToken.None);
+
+        Assert.Equal([("文本", 0x1234)], sendInput.Calls);
+        Assert.Empty(clipboard.Calls);
+    }
+
+    [Fact]
+    public async Task InSendInputMode_WhenAskingForTheProcessNameThrows_StaysWithSendInput()
+    {
+        var sendInput = new RecordingInjector(InjectResult.Ok);
+        var clipboard = new RecordingInjector(InjectResult.Ok);
+        var asked = 0;
+        var probe = new ProcessNameProbe(() =>
+        {
+            asked++;
+
+            throw new InvalidOperationException("进程刚退出");
+        });
+
+        await NewComposite("SendInput", sendInput, clipboard, probe)
+            .InjectAsync("文本", 0x1234, CancellationToken.None);
+
+        // 真问过才算验到了「抛也不碍事」。
+        Assert.Equal(1, asked);
+        Assert.Equal([("文本", 0x1234)], sendInput.Calls);
+        Assert.Empty(clipboard.Calls);
+    }
+
+    [Fact]
+    public async Task InClipboardMode_AListedTerminal_ChangesNothing()
+    {
+        var sendInput = new RecordingInjector(InjectResult.Ok);
+        var clipboard = new RecordingInjector(InjectResult.Ok);
+        var logger = new RecordingLogger<CompositeTextInjector>();
+
+        await NewComposite("Clipboard", sendInput, clipboard, new ProcessNameProbe(() => "Orca"), logger)
+            .InjectAsync("文本", 0x1234, CancellationToken.None);
+
+        Assert.Equal([("文本", 0x1234)], clipboard.Calls);
+        Assert.Equal(0, logger.CountOf(LogLevel.Information));
+    }
+
+    [Fact]
+    public async Task WhenFocusLeavesAListedTerminal_TheTextIsCopiedOnce()
+    {
+        // 改走剪贴板之后仍撞上焦点竞态：粘贴那次一个字没写，兜底只复制一次，原因码照旧。
+        var sendInput = new RecordingInjector(InjectResult.Ok);
+        var clipboard = new RecordingInjector(target => target == nint.Zero ? InjectResult.Ok : InjectResult.FocusChanged);
+
+        var result = await NewComposite("SendInput", sendInput, clipboard, new ProcessNameProbe(() => "Orca"))
+            .InjectAsync("文本", 0x1234, CancellationToken.None);
+
+        Assert.Equal([("文本", 0x1234), ("文本", nint.Zero)], clipboard.Calls);
+        Assert.Empty(sendInput.Calls);
+        Assert.Equal(InjectResult.FocusChanged, result);
+    }
+
     [Fact]
     public async Task InSendInputMode_WithARealTarget_GoesToSendInput()
     {
         var sendInput = new RecordingInjector(InjectResult.Ok);
         var clipboard = new RecordingInjector(InjectResult.Ok);
-        var composite = new CompositeTextInjector(Output("SendInput"), sendInput, clipboard);
+        var composite = NewComposite("SendInput", sendInput, clipboard);
 
         await composite.InjectAsync("文本", 0x1234, CancellationToken.None);
 
@@ -35,7 +130,7 @@ public sealed class CompositeTextInjectorTests
     {
         var sendInput = new RecordingInjector(InjectResult.Ok);
         var clipboard = new RecordingInjector(InjectResult.Ok);
-        var composite = new CompositeTextInjector(Output("Clipboard"), sendInput, clipboard);
+        var composite = NewComposite("Clipboard", sendInput, clipboard);
 
         await composite.InjectAsync("文本", 0x1234, CancellationToken.None);
 
@@ -50,7 +145,7 @@ public sealed class CompositeTextInjectorTests
         // 只复制给用户」。此时无论配置如何都必须走剪贴板，否则那三种情形一律无声丢字。
         var sendInput = new RecordingInjector(InjectResult.Ok);
         var clipboard = new RecordingInjector(InjectResult.Ok);
-        var composite = new CompositeTextInjector(Output("SendInput"), sendInput, clipboard);
+        var composite = NewComposite("SendInput", sendInput, clipboard);
 
         await composite.InjectAsync("文本", nint.Zero, CancellationToken.None);
 
@@ -66,7 +161,7 @@ public sealed class CompositeTextInjectorTests
         // 全凭读代码的人猜。这里把答案钉成 SendInput（默认配置就是它）。
         var sendInput = new RecordingInjector(InjectResult.Ok);
         var clipboard = new RecordingInjector(InjectResult.Ok);
-        var composite = new CompositeTextInjector(Output("八字还没一撇"), sendInput, clipboard);
+        var composite = NewComposite("八字还没一撇", sendInput, clipboard);
 
         await composite.InjectAsync("文本", 0x1234, CancellationToken.None);
 
@@ -87,12 +182,12 @@ public sealed class CompositeTextInjectorTests
 
         Assert.Equal(
             InjectResult.Failed,
-            await new CompositeTextInjector(Output("SendInput"), sendInput, clipboard)
+            await NewComposite("SendInput", sendInput, clipboard)
                 .InjectAsync("文本", 0x1234, CancellationToken.None));
 
         Assert.Equal(
             InjectResult.Ok,
-            await new CompositeTextInjector(Output("Clipboard"), sendInput, clipboard)
+            await NewComposite("Clipboard", sendInput, clipboard)
                 .InjectAsync("文本", 0x1234, CancellationToken.None));
     }
 
@@ -105,7 +200,7 @@ public sealed class CompositeTextInjectorTests
         // 用户看到「上屏失败：FocusChanged」而识别结果彻底丢。
         var sendInput = new RecordingInjector(InjectResult.FocusChanged);
         var clipboard = new RecordingInjector(InjectResult.Ok);
-        var composite = new CompositeTextInjector(Output("SendInput"), sendInput, clipboard);
+        var composite = NewComposite("SendInput", sendInput, clipboard);
 
         var result = await composite.InjectAsync("文本", 0x1234, CancellationToken.None);
 
@@ -121,7 +216,7 @@ public sealed class CompositeTextInjectorTests
     {
         var sendInput = new RecordingInjector(InjectResult.IntegrityLevelTooLow);
         var clipboard = new RecordingInjector(InjectResult.Ok);
-        var composite = new CompositeTextInjector(Output("SendInput"), sendInput, clipboard);
+        var composite = NewComposite("SendInput", sendInput, clipboard);
 
         var result = await composite.InjectAsync("文本", 0x1234, CancellationToken.None);
 
@@ -136,7 +231,7 @@ public sealed class CompositeTextInjectorTests
         // 注意兜底走的仍是剪贴板那一路，只是换成 targetWindow = 0。
         var sendInput = new RecordingInjector(InjectResult.Ok);
         var clipboard = new RecordingInjector(InjectResult.FocusChanged);
-        var composite = new CompositeTextInjector(Output("Clipboard"), sendInput, clipboard);
+        var composite = NewComposite("Clipboard", sendInput, clipboard);
 
         var result = await composite.InjectAsync("文本", 0x1234, CancellationToken.None);
 
@@ -155,7 +250,7 @@ public sealed class CompositeTextInjectorTests
         // 那个码的含义是「没上屏，但文本在剪贴板里」，此时后半句是假的。
         var sendInput = new RecordingInjector(InjectResult.FocusChanged);
         var clipboard = new RecordingInjector(InjectResult.Failed);
-        var composite = new CompositeTextInjector(Output("SendInput"), sendInput, clipboard);
+        var composite = NewComposite("SendInput", sendInput, clipboard);
 
         Assert.Equal(
             InjectResult.Failed,
@@ -169,7 +264,7 @@ public sealed class CompositeTextInjectorTests
         // 上了一半屏，再往剪贴板抄一份既救不回来，也会平白顶掉用户的剪贴板。
         var sendInput = new RecordingInjector(InjectResult.Failed);
         var clipboard = new RecordingInjector(InjectResult.Ok);
-        var composite = new CompositeTextInjector(Output("SendInput"), sendInput, clipboard);
+        var composite = NewComposite("SendInput", sendInput, clipboard);
 
         Assert.Equal(
             InjectResult.Failed,
@@ -189,7 +284,7 @@ public sealed class CompositeTextInjectorTests
         var clipboard = new RecordingInjector(InjectResult.Ok);
         using var source = new CancellationTokenSource();
 
-        await new CompositeTextInjector(Output("SendInput"), sendInput, clipboard)
+        await NewComposite("SendInput", sendInput, clipboard)
             .InjectAsync("文本", 0x1234, source.Token);
 
         Assert.Equal(source.Token, sendInput.LastToken);
@@ -197,8 +292,13 @@ public sealed class CompositeTextInjectorTests
 }
 
 /// <summary>记下被调用的实参。选路器唯一的职责就是「谁被调、拿什么参数被调」。</summary>
-internal sealed class RecordingInjector(InjectResult result) : ITextInjector
+internal sealed class RecordingInjector(Func<nint, InjectResult> resultFor) : ITextInjector
 {
+    public RecordingInjector(InjectResult result)
+        : this(_ => result)
+    {
+    }
+
     public List<(string Text, nint TargetWindow)> Calls { get; } = [];
 
     public CancellationToken LastToken { get; private set; }
@@ -208,6 +308,20 @@ internal sealed class RecordingInjector(InjectResult result) : ITextInjector
     {
         Calls.Add((text, targetWindow));
         LastToken = cancellationToken;
-        return Task.FromResult(result);
+        return Task.FromResult(resultFor(targetWindow));
     }
+}
+
+/// <summary>只答「目标是哪个进程」。选路器不该问别的，问了就抛。</summary>
+internal sealed class ProcessNameProbe(Func<string?> processName) : IWindowProbe
+{
+    public string? GetProcessName(nint window) => processName();
+
+    public nint GetForegroundWindow() => throw new NotSupportedException();
+
+    public bool CanInjectInto(nint window) => throw new NotSupportedException();
+
+    public string Describe(nint window) => throw new NotSupportedException();
+
+    public bool IsInMenuMode(nint window) => throw new NotSupportedException();
 }

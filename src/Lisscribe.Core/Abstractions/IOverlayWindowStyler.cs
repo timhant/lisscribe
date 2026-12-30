@@ -17,4 +17,7 @@ public interface IOverlayWindowStyler
     /// </para>
     /// </summary>
     void MakeClickThrough(nint window);
+
+    /// <summary>重新排到置顶层的最上面，不挪位置、不改大小、不激活。失败返回 false 而不抛，<paramref name="error"/> 是 Win32 错误码。</summary>
+    bool TryBringToTop(nint window, out int error);
 }

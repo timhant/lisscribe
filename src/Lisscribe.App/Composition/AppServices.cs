@@ -50,11 +50,15 @@ public sealed class AppServices : IAsyncDisposable
 
     private readonly OverlayViewModel _overlayViewModel;
 
-    private readonly OverlayWindow _overlay;
+    private readonly OverlayHost _overlay;
 
     private readonly TrayIconHost _tray;
 
     private readonly AppWiring _wiring;
+
+    private readonly HookRecoveryWiring _hookRecovery;
+
+    private readonly ProcessLifetimeLog _lifetime;
 
     private readonly TranscriptionCoordinator _transcription;
 
@@ -90,6 +94,13 @@ public sealed class AppServices : IAsyncDisposable
             .AddFile(Path.Combine(LogDirectory, "lisscribe-{Date}.log"), level));
 
         _logger = _loggerFactory.CreateLogger<AppServices>();
+
+        // 日志一就绪就记，后面哪一步起不来都有这条垫底。
+        _lifetime = new ProcessLifetimeLog(
+            _loggerFactory.CreateLogger<ProcessLifetimeLog>(),
+            ProcessLifetimeLog.CurrentVersion,
+            Environment.ProcessId);
+        _lifetime.LogStarted();
 
         if (_configStore.LastOutcome == ConfigLoadOutcome.RecoveredFromCorrupt)
         {
@@ -132,21 +143,28 @@ public sealed class AppServices : IAsyncDisposable
         _autoStart = new RegistryAutoStart();
 
         _overlayViewModel = new OverlayViewModel();
-        _overlay = new OverlayWindow(
+        _overlay = new OverlayHost(
             _overlayViewModel,
-            new OverlayWindowStyler(),
-            _loggerFactory.CreateLogger<OverlayWindow>());
+            create: () => new OverlayWindow(
+                _overlayViewModel,
+                new OverlayWindowStyler(),
+                _loggerFactory.CreateLogger<OverlayWindow>()),
+            schedule: (delay, action) => DispatcherTimer.RunOnce(action, delay),
+            describeForeground: () => _probe.Describe(_probe.GetForegroundWindow()),
+            _loggerFactory.CreateLogger<OverlayHost>());
 
         // 剪贴板路要一个真窗口当 owner：传 NULL 的话 OpenClipboard 根本不锁任何东西。
-        // 悬浮条是这里唯一一直活着的窗口。
+        // 悬浮条是这里唯一一直活着的窗口，而它可能被重建，故每次现取句柄。
         var injector = new CompositeTextInjector(
             _config.Output,
             new SendInputTextInjector(_probe, _loggerFactory.CreateLogger<SendInputTextInjector>()),
             new ClipboardTextInjector(
                 _probe,
                 _config.Output.RestoreClipboard,
-                () => _overlay.TryGetPlatformHandle()?.Handle ?? nint.Zero,
-                _loggerFactory.CreateLogger<ClipboardTextInjector>()));
+                () => _overlay.Handle,
+                _loggerFactory.CreateLogger<ClipboardTextInjector>()),
+            _probe,
+            _loggerFactory.CreateLogger<CompositeTextInjector>());
 
         _controller = new SessionController(
             _hook,
@@ -178,6 +196,13 @@ public sealed class AppServices : IAsyncDisposable
             action => Dispatcher.UIThread.Post(action),
             TimeProvider.System,
             SessionOptionsFrom(_config).FailedDisplayDuration);
+
+        _hookRecovery = new HookRecoveryWiring(
+            _monitor,
+            forgetHeldMainKey: _hook.ForgetHeldMainKey,
+            forgetModifiers: _hook.ForgetModifiers,
+            resyncModifiers: _hook.ResyncModifiers,
+            recoverAfterUserReturned: _hook.RecoverAfterUserReturned);
 
         // 换档要重启才生效，而重启就是「拉起后继进程 + 请求本进程退出」这两步，顺序不可换。
         // requestExit 与托盘「退出」走的是同一个，故收尾路径也是同一条。
@@ -213,18 +238,17 @@ public sealed class AppServices : IAsyncDisposable
             _loggerFactory.CreateLogger<RestartFlow>());
 
         // 接线用 Dispose 而不是 Disconnect：还得掐掉那个在途的通知计时器，否则它会在 Avalonia 已经开始拆平台层之后
-        // Post 一次 Window.Hide()。日志工厂排在最后，前面各步出的错还记得下来。
+        // Post 一次 Window.Hide()。悬浮条同理。日志工厂排在最后，前面各步出的错与退出那条还记得下来。
         _shutdown = new ShutdownSequence(
             detachTray: _tray.Detach,
             stopTranscription: _transcription.CancelAndWaitAsync,
             shutdownController: _controller.ShutdownAsync,
-            releaseInOrder: [_wiring, _hook, _monitor, _capture, _loggerFactory],
+            releaseInOrder:
+                [_wiring, _overlay, _hookRecovery, _hook, _monitor, _capture, _lifetime, _loggerFactory],
             _loggerFactory.CreateLogger<ShutdownSequence>());
     }
 
     public string LogDirectory { get; }
-
-    public OverlayWindow Overlay => _overlay;
 
     public TrayIconHost Tray => _tray;
 
@@ -240,8 +264,7 @@ public sealed class AppServices : IAsyncDisposable
         // 悬浮条先 Show 再 Hide：点击穿透那四个扩展位是在 Opened 里设的，而 Show() 会把
         // GWL_EXSTYLE 整个写回它自己那份。先亮一下再藏起来，等于把「窗口真的建出来了、
         // 样式也上了」这件事提前到用户按热键之前完成。
-        _overlay.Show();
-        _overlay.Hide();
+        _overlay.Prime();
 
         // 必须走 SessionController.Start，不能自己去调 _hook.Start / _monitor.Start：订阅、
         // 识别工作线程、看门狗计时器全在那个方法里，它最后才去启动钩子与监听。
@@ -258,6 +281,9 @@ public sealed class AppServices : IAsyncDisposable
             _logger.LogError("热键配置无法使用，已跳过装钩子：{Error}", hotkeyError);
             ShowNotice($"热键配置有误：{hotkeyError}");
         }
+
+        // 必须排在状态机启动之后，理由见 HookRecoveryWiring。
+        _hookRecovery.Connect();
 
         if (_configStore.LastOutcome == ConfigLoadOutcome.RecoveredFromCorrupt)
         {

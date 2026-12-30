@@ -51,4 +51,15 @@ public sealed class OverlayWindowStyler : IOverlayWindowStyler
         // 失败刻意不抛：调用点在 OnOpened 上，抛出会把异常送回引发状态变更的那条线程。
         _ = User32.SetLayeredWindowAttributes(window, 0, byte.MaxValue, User32.LWA_ALPHA);
     }
+
+    public bool TryBringToTop(nint window, out int error)
+    {
+        var done = User32.SetWindowPos(
+            window, User32.HWND_TOPMOST, 0, 0, 0, 0,
+            User32.SWP_NOSIZE | User32.SWP_NOMOVE | User32.SWP_NOACTIVATE);
+
+        error = done ? 0 : Marshal.GetLastWin32Error();
+
+        return done;
+    }
 }

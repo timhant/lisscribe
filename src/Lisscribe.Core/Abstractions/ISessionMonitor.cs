@@ -11,6 +11,9 @@ public interface ISessionMonitor : IDisposable
 
     event EventHandler? SystemSuspending;
 
+    /// <summary>用户回到了这台机器前：解锁、休眠恢复、控制台或远程重新接入。</summary>
+    event EventHandler? UserReturned;
+
     /// <summary>前台窗口变化——触发修饰键状态表重同步。</summary>
     event EventHandler? ForegroundWindowChanged;
 

@@ -809,21 +809,35 @@ public sealed class SessionController : IAsyncDisposable
             var elapsed = _time.GetUtcNow() - request.CapturedAt;
             var currentWindow = _probe.GetForegroundWindow();
 
-            if (currentWindow != request.TargetWindow || elapsed > _options.StaleResultThreshold)
+            var focusChanged = currentWindow != request.TargetWindow;
+
+            if (focusChanged || elapsed > _options.StaleResultThreshold)
             {
-                _logger.LogInformation(
-                    "焦点已从 0x{Original:X}（{OriginalName}）切至 0x{Current:X}（{CurrentName}）"
-                    + "，耗时 {Elapsed}，结果转剪贴板",
-                    request.TargetWindow, DescribeSafely(request.TargetWindow),
-                    currentWindow, DescribeSafely(currentWindow), elapsed);
+                // 两种原因分开说：焦点没变却报「焦点已切换」，用户与排障的人都会被引去错的方向。
+                if (focusChanged)
+                {
+                    _logger.LogInformation(
+                        "焦点已从 0x{Original:X}（{OriginalName}）切至 0x{Current:X}（{CurrentName}）"
+                        + "，耗时 {Elapsed}，结果转剪贴板",
+                        request.TargetWindow, DescribeSafely(request.TargetWindow),
+                        currentWindow, DescribeSafely(currentWindow), elapsed);
+                }
+                else
+                {
+                    _logger.LogInformation(
+                        "识别耗时过长（{Elapsed}，上限 {Threshold}），窗口未变，仍是 0x{Current:X}（{CurrentName}），结果转剪贴板",
+                        elapsed, _options.StaleResultThreshold, currentWindow, DescribeSafely(currentWindow));
+                }
+
+                var reason = focusChanged ? "焦点已切换" : "识别耗时过长";
 
                 var clipboardResult = await _injector.InjectAsync(text, nint.Zero, cancellationToken);
 
                 // 剪贴板兜底本身也会失败（常见场景是另一个进程正占着剪贴板）。无视返回值一律报
                 // 「已复制到剪贴板」的话，用户会被告知文本安全，实际上音频和文本双双丢失。
                 var message = clipboardResult == InjectResult.Ok
-                    ? "焦点已切换，结果已复制到剪贴板"
-                    : $"焦点已切换，且复制到剪贴板也失败（{clipboardResult}），结果已丢失";
+                    ? $"{reason}，结果已复制到剪贴板"
+                    : $"{reason}，且复制到剪贴板也失败（{clipboardResult}），结果已丢失";
 
                 lock (_gate) { EnterFailedIfStillMine(message); }
 

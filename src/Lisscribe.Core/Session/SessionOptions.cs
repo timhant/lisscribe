@@ -36,10 +36,13 @@ public sealed record SessionOptions(
         TrimPunctuationMaxChars: 8,
         ApplyChineseNumberItn: AsrEngines.NeedsChineseNumberItn(AsrEngines.SenseVoice));
 
+    /// <summary>Qwen3 档的过期阈值。实测 25 秒的语音要识别 5.0 到 8.0 秒，照默认 5 秒判，长句几乎句句不上屏。</summary>
+    private static readonly TimeSpan Qwen3StaleResultThreshold = TimeSpan.FromSeconds(15);
+
     /// <summary>
-    /// 按引擎档位取阈值。**随档位变的只有录音上限与中文数字转换**：前者两档差得很远
+    /// 按引擎档位取阈值。**随档位变的只有录音上限、中文数字转换与过期阈值**：录音上限两档差得很远
     /// （SenseVoice 60s / Qwen3 25s，见 <see cref="AsrEngines.MaxRecordingSeconds"/>），
-    /// 后者只补给没有内置 ITN 的那档（见 <see cref="AsrEngines.NeedsChineseNumberItn"/>）。
+    /// 数字转换只补给没有内置 ITN 的那档（见 <see cref="AsrEngines.NeedsChineseNumberItn"/>），过期阈值见 <see cref="Qwen3StaleResultThreshold"/>。
     ///
     /// <para>
     /// 判断放在这儿而不是组合根里：<c>AppServices</c> 刻意不含判断逻辑。
@@ -49,11 +52,18 @@ public sealed record SessionOptions(
     /// 用户在配置里开没开。**与档位取合取**：这一档得确实需要软件来做，用户也没关掉，才生效。
     /// 写成直接采信配置值的话，默认档会在 sherpa-onnx 自带的 ITN 上再叠一层。
     /// </param>
-    public static SessionOptions CreateFor(string engine, bool chineseNumberItnEnabled = true) =>
-        CreateDefault() with
+    public static SessionOptions CreateFor(string engine, bool chineseNumberItnEnabled = true)
+    {
+        var defaults = CreateDefault();
+
+        return defaults with
         {
             MaxRecordingSeconds = AsrEngines.MaxRecordingSeconds(engine),
+            StaleResultThreshold = engine == AsrEngines.Qwen3Asr
+                ? Qwen3StaleResultThreshold
+                : defaults.StaleResultThreshold,
             ApplyChineseNumberItn =
                 AsrEngines.NeedsChineseNumberItn(engine) && chineseNumberItnEnabled,
         };
+    }
 }

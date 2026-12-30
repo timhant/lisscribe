@@ -74,13 +74,7 @@ public sealed class WindowProbe : IWindowProbe
 
         try
         {
-            User32.GetWindowThreadProcessId(window, out var processId);
-
-            var process = processId == 0
-                ? "?"
-                : Process.GetProcessById((int)processId).ProcessName;
-
-            return $"{process}/{ReadClassName(window)}";
+            return $"{ReadProcessName(window) ?? "?"}/{ReadClassName(window)}";
         }
         catch (Exception)
         {
@@ -88,6 +82,36 @@ public sealed class WindowProbe : IWindowProbe
             // 进程可能刚退出、句柄可能已失效，两者都是常态而非异常。
             return "?";
         }
+    }
+
+    /// <summary>窗口所属进程的名字，取不到时返回 null，绝不抛：选路器取不到名字就照常走 SendInput。</summary>
+    public string? GetProcessName(nint window)
+    {
+        try
+        {
+            return window == nint.Zero ? null : ReadProcessName(window);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "取窗口 0x{Window:X} 的进程名失败", window);
+
+            return null;
+        }
+    }
+
+    /// <summary>进程可能刚退出，那时会抛，由调用方兜住。</summary>
+    private static string? ReadProcessName(nint window)
+    {
+        User32.GetWindowThreadProcessId(window, out var processId);
+
+        if (processId == 0)
+        {
+            return null;
+        }
+
+        using var process = Process.GetProcessById((int)processId);
+
+        return process.ProcessName;
     }
 
     /// <summary>

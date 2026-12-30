@@ -1,5 +1,7 @@
 using Lisscribe.Core.Abstractions;
 using Lisscribe.Core.Config;
+using Lisscribe.Core.Injection;
+using Microsoft.Extensions.Logging;
 
 namespace Lisscribe.Platform;
 
@@ -14,9 +16,18 @@ namespace Lisscribe.Platform;
 /// 剪贴板」这种没人会往构造函数上想的怪事。声明成接口而非具体类，是为了让选路与兜底这段纯逻辑不必
 /// 真往桌面注入一次才验得了。
 /// </param>
+/// <param name="probe">问目标窗口属于哪个进程，据此认出须走粘贴的终端。</param>
 public sealed class CompositeTextInjector(
-    OutputSection output, ITextInjector sendInput, ITextInjector clipboard) : ITextInjector
+    OutputSection output,
+    ITextInjector sendInput,
+    ITextInjector clipboard,
+    IWindowProbe probe,
+    ILogger<CompositeTextInjector> logger) : ITextInjector
 {
+    private readonly IWindowProbe _probe = probe;
+
+    private readonly ILogger _logger = logger.Safe();
+
     public async Task<InjectResult> InjectAsync(
         string text, nint targetWindow, CancellationToken cancellationToken)
     {
@@ -28,7 +39,7 @@ public sealed class CompositeTextInjector(
         // 认不出的模式回落到 SendInput（默认配置就是它）。ConfigValidator 只放行
         // "SendInput" / "Clipboard"，但选路器不该指望上游一定拦住——把回落方向写死在这里，
         // 好过日后加第三种模式时全凭读代码的人猜它会静默走哪一边。
-        var chosen = output.Mode == "Clipboard" ? clipboard : sendInput;
+        var chosen = output.Mode == "Clipboard" || MustPasteInto(targetWindow) ? clipboard : sendInput;
         var result = await chosen.InjectAsync(text, targetWindow, cancellationToken).ConfigureAwait(false);
 
         if (result is not (InjectResult.FocusChanged or InjectResult.IntegrityLevelTooLow))
@@ -45,5 +56,31 @@ public sealed class CompositeTextInjector(
         // 兜底成功就把原因码原样返回——此时「文本已转入剪贴板」才是真的，上层也才说得清原因。
         // 兜底也失败则退回 Failed：文本确实哪儿都没到，不许再报一个听起来像「已保住」的码。
         return fallback == InjectResult.Ok ? result : InjectResult.Failed;
+    }
+
+    /// <summary>目标是不是逐字发送会丢字的终端。进程名取不到按不是处理，照常走 SendInput，绝不抛。</summary>
+    private bool MustPasteInto(nint targetWindow)
+    {
+        string? processName;
+
+        try
+        {
+            processName = _probe.GetProcessName(targetWindow);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "取目标窗口的进程名失败，本次照常逐字发送");
+
+            return false;
+        }
+
+        if (!PasteOnlyTerminals.Contains(processName))
+        {
+            return false;
+        }
+
+        _logger.LogInformation("目标 {Process} 内嵌终端，逐字发送可能丢字，本次改走剪贴板粘贴", processName);
+
+        return true;
     }
 }

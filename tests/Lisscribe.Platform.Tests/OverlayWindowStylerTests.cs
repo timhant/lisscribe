@@ -117,6 +117,22 @@ public sealed class OverlayWindowStylerTests
     }
 
     [Fact]
+    public void TryBringToTop_MakesTheWindowTopmost_AndADeadWindowOnlyReturnsFalse()
+    {
+        const nint topmost = 0x00000008;
+        var window = new TestWindow("overlay-topmost");
+        var handle = window.Handle;
+        Assert.Equal(0, User32.GetWindowLongPtr(handle, User32.GWL_EXSTYLE) & topmost);
+
+        Assert.True(new OverlayWindowStyler().TryBringToTop(handle, out _));
+        Assert.Equal(topmost, User32.GetWindowLongPtr(handle, User32.GWL_EXSTYLE) & topmost);
+
+        window.Dispose();
+        Assert.False(new OverlayWindowStyler().TryBringToTop(handle, out var error));
+        Assert.NotEqual(0, error);
+    }
+
+    [Fact]
     public void MakeClickThrough_ForZeroHandle_Throws()
     {
         Assert.Throws<ArgumentException>(() => new OverlayWindowStyler().MakeClickThrough(nint.Zero));
