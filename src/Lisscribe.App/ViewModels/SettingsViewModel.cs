@@ -47,6 +47,22 @@ public sealed partial class SettingsViewModel(
     public IReadOnlyList<string> Engines { get; } = AsrEngines.All;
 
     /// <summary>
+    /// 下拉框选项的中文显示名，只管显示，存盘与校验用的仍是原字符串。认不出的值原样返回，免得框里空白。
+    /// </summary>
+    public static string OptionDisplayName(string? value) => value switch
+    {
+        AsrEngines.SenseVoice => "SenseVoice（默认）",
+        AsrEngines.Qwen3Asr => "Qwen3-ASR（高精度）",
+        "SendInput" => "模拟键入",
+        "Clipboard" => "剪贴板粘贴",
+        "Debug" => "调试（最详细）",
+        "Info" => "信息（默认）",
+        "Warning" => "警告",
+        "Error" => "错误（最少）",
+        _ => value ?? string.Empty,
+    };
+
+    /// <summary>
     /// 模型权重的下载地址。权重不随发行包走——SenseVoiceSmall 适用阿里 FunASR 的
     /// <c>MODEL_LICENSE</c>（自定义条款，不是 Apache/MIT），程序里能给的就只有一个地址。
     /// 两档的包都在这个 release 下，与取模型脚本拉的是同一处。

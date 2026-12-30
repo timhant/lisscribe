@@ -79,6 +79,20 @@ public sealed class SettingsViewModelTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
+    /// <summary>下拉框里的每个选项都须有中文说明，且互不相同。认不出的值原样显示，不能变成空白。</summary>
+    [Fact]
+    public void OptionDisplayName_CoversEveryOption_AndPassesUnknownValuesThrough()
+    {
+        var vm = CreateViewModel();
+        string[] options = [.. vm.Engines, .. vm.OutputModes, .. vm.LogLevels];
+
+        var names = options.Select(SettingsViewModel.OptionDisplayName).ToList();
+
+        Assert.All(options.Zip(names), pair => Assert.NotEqual(pair.First, pair.Second));
+        Assert.Equal(names.Count, names.Distinct().Count());
+        Assert.Equal("以后的新选项", SettingsViewModel.OptionDisplayName("以后的新选项"));
+    }
+
     [Fact]
     public void Load_PopulatesFromDefaults()
     {

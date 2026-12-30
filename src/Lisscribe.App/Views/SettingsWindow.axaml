@@ -6,245 +6,555 @@
     x:Class="Lisscribe.App.Views.SettingsWindow"
     x:DataType="vm:SettingsViewModel"
     Title="lisscribe 设置"
-    Width="460"
-    SizeToContent="Height"
+    Width="720"
+    Height="520"
     WindowStartupLocation="CenterScreen"
-    CanResize="False">
+    CanResize="False"
+    RequestedThemeVariant="Dark">
 
-    <StackPanel
-        Margin="16"
-        Spacing="12">
+    <Window.Styles>
+        <StyleInclude Source="/Views/SettingsStyles.axaml" />
+    </Window.Styles>
 
-        <TextBlock
-            Text="{Binding LoadWarning}"
-            Foreground="#FFB454"
-            TextWrapping="Wrap"
-            IsVisible="{Binding LoadWarning,
-            Converter={x:Static ObjectConverters.IsNotNull}}" />
+    <!-- 下拉框的选项一律走 ItemsSource 给字符串，**绝不能写成内联的 ComboBoxItem**：
+    SelectedItem 绑的是 string 属性，拿控件对象当选项则永不相等——
+    进来时框里空白，出去时把 "Avalonia.Controls.ComboBoxItem" 写回属性。
+    中文名只在这个模板里换，选中值仍是原字符串。 -->
+    <Window.Resources>
+        <DataTemplate
+            x:Key="OptionTemplate"
+            x:DataType="x:String">
+            <TextBlock Text="{Binding Converter={x:Static views:SettingsWindow.OptionName}}" />
+        </DataTemplate>
+    </Window.Resources>
 
-        <!-- 一个 Grid 排到底，不分组。标签列固定 170，控件列吃掉其余宽度。
-        复选框排进第 1 列（它自带文字标签，第 0 列再写一遍就重复了），
-        这样也跟上面的输入框对成一条竖线。
+    <Grid
+        ColumnDefinitions="168,*"
+        RowDefinitions="*,Auto">
 
-        录音存档那两项（saveAudio / saveDir）**刻意不在这里**：功能属 T1，眼下勾了不产生
-        任何文件。配置字段仍在 config.json 里原样往返，日后实现时把控件加回来即可。
-        界面上摆一个勾了没用的开关，比不摆更糟——已经害人白等过一次重启。 -->
-        <Grid
-            ColumnDefinitions="170,*"
-            RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
-            RowSpacing="6"
-            ColumnSpacing="12">
+        <!-- 左侧导航。图标全是自绘线条，画在 18×18 的格子里。 -->
+        <Border
+            Background="{DynamicResource NavBrush}"
+            BorderBrush="{DynamicResource LineBrush}"
+            BorderThickness="0,0,1,0">
+            <ListBox
+                x:Name="Nav"
+                Classes="nav"
+                SelectionMode="AlwaysSelected"
+                SelectedIndex="0"
+                AutomationProperties.Name="设置分类">
 
-            <TextBlock
-                Grid.Row="0"
-                Grid.Column="0"
-                Text="组合键"
-                VerticalAlignment="Center" />
-            <views:HotkeyRecorderControl
-                Grid.Row="0"
-                Grid.Column="1"
-                Name="Recorder"
-                DisplayText="{Binding HotkeyDisplay}" />
+                <ListBoxItem
+                    x:Name="HotkeyTab"
+                    AutomationProperties.Name="热键">
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <Border Classes="mark" />
+                        <Path Data="M1.5,4.5 H16.5 V13.5 H1.5 Z M4.5,7.5 H4.6 M7.5,7.5 H7.6 M10.5,7.5 H10.6 M13.5,7.5 H13.6 M5.5,10.7 H12.5" />
+                        <TextBlock
+                            Text="热键"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+                </ListBoxItem>
 
-            <TextBlock
-                Grid.Row="1"
-                Grid.Column="0"
-                Text="长按判定阈值（毫秒）"
-                VerticalAlignment="Center" />
-            <NumericUpDown
-                Grid.Row="1"
-                Grid.Column="1"
-                Value="{Binding HoldThresholdMs}"
-                Minimum="0"
-                Maximum="99999"
-                Increment="50"
-                FormatString="0" />
+                <ListBoxItem
+                    x:Name="EngineTab"
+                    AutomationProperties.Name="识别">
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <Border Classes="mark" />
+                        <Path Data="M2,7.5 V10.5 M5.5,4.5 V13.5 M9,2 V16 M12.5,5.5 V12.5 M16,7.5 V10.5" />
+                        <TextBlock
+                            Text="识别"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+                </ListBoxItem>
 
-            <TextBlock
-                Grid.Row="2"
-                Grid.Column="0"
-                Text="识别引擎"
-                VerticalAlignment="Center" />
-            <ComboBox
-                Grid.Row="2"
-                Grid.Column="1"
-                x:Name="EngineBox"
-                HorizontalAlignment="Stretch"
-                ItemsSource="{Binding Engines}"
-                SelectedItem="{Binding Engine}" />
+                <ListBoxItem
+                    x:Name="OutputTab"
+                    AutomationProperties.Name="上屏">
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <Border Classes="mark" />
+                        <Path Data="M6,2.5 H12 M9,2.5 V15.5 M6,15.5 H12 M2,9 H5.5 M12.5,9 H16" />
+                        <TextBlock
+                            Text="上屏"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+                </ListBoxItem>
 
-            <!-- 这一档能录多久。**紧贴下拉框、随选择当场变**，不是通用说明区。
-            上一版底部那行「哪些即时哪些要重启」的灰字被当噪声删掉过，删得对；
-            这条不同——60 秒掉到 25 秒是换档最扎眼的差别，而它原先界面上一个字都没有，
-            用户撞上去看到的是「话说了一半没了」。 -->
-            <TextBlock
-                Grid.Row="3"
-                Grid.Column="1"
-                Text="{Binding EngineCeilingHint}"
-                FontSize="11"
-                Opacity="0.65"
-                TextWrapping="Wrap" />
+                <ListBoxItem
+                    x:Name="TranscriptTab"
+                    AutomationProperties.Name="转写">
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <Border Classes="mark" />
+                        <Path Data="M3.5,1.5 H11 L14.5,5 V16.5 H3.5 Z M6.5,8 H11.5 M6.5,12 H11.5" />
+                        <TextBlock
+                            Text="转写"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+                </ListBoxItem>
 
-            <TextBlock
-                Grid.Row="4"
-                Grid.Column="0"
-                Text="模型目录"
-                VerticalAlignment="Center" />
-            <TextBox
-                Grid.Row="4"
-                Grid.Column="1"
-                Text="{Binding ModelDir}" />
+                <ListBoxItem
+                    x:Name="GeneralTab"
+                    AutomationProperties.Name="通用">
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <Border Classes="mark" />
+                        <Path Data="M1.5,5.5 H9 M13,5.5 H16.5 M11,3.5 A2,2 0 1 1 11,7.5 A2,2 0 1 1 11,3.5 M1.5,12.5 H5 M9,12.5 H16.5 M7,10.5 A2,2 0 1 1 7,14.5 A2,2 0 1 1 7,10.5" />
+                        <TextBlock
+                            Text="通用"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+                </ListBoxItem>
+            </ListBox>
+        </Border>
 
-            <!-- 权重不随发行包走（许可不允许），程序能给的只有一个地址；用可选中的文本，
-            照抄得出来才算给到了。 -->
-            <TextBlock
-                Grid.Row="5"
-                Grid.Column="0"
-                Text="模型下载"
-                VerticalAlignment="Center" />
-            <SelectableTextBlock
-                Grid.Row="5"
-                Grid.Column="1"
-                Text="{Binding ModelDownloadUrl}"
-                TextWrapping="Wrap"
-                VerticalAlignment="Center" />
+        <!-- 五页**常驻逻辑树**，只用 IsVisible 切换：惰性创建的话，没打开过的那几页就没有绑定。 -->
+        <DockPanel Grid.Column="1">
 
-            <TextBlock
-                Grid.Row="6"
-                Grid.Column="0"
-                Text="转写结果保存位置"
-                VerticalAlignment="Center" />
+            <!-- 载入告警放在滚动区外，停在哪一页都看得见。 -->
+            <Border
+                DockPanel.Dock="Top"
+                Margin="24,16,24,8"
+                Padding="12,8"
+                CornerRadius="4"
+                Background="#33280F"
+                BorderBrush="#6B5220"
+                BorderThickness="1"
+                IsVisible="{Binding LoadWarning, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <TextBlock
+                    Text="{Binding LoadWarning}"
+                    Foreground="{DynamicResource WarningBrush}"
+                    FontSize="12"
+                    TextWrapping="Wrap" />
+            </Border>
+
+            <ScrollViewer x:Name="PageScroller">
+                <Panel Margin="24">
+
+                    <!-- 热键 -->
+                    <StackPanel IsVisible="{Binding #HotkeyTab.IsSelected}">
+                        <TextBlock
+                            Classes="title"
+                            Text="热键" />
+                        <StackPanel Spacing="16">
+                            <Border Classes="card">
+                                <StackPanel>
+                                    <Grid
+                                        Classes="row"
+                                        ColumnDefinitions="*,Auto">
+                                        <StackPanel Classes="label">
+                                            <TextBlock
+                                                Classes="name"
+                                                Text="组合键" />
+                                            <TextBlock
+                                                Classes="note"
+                                                Text="点一下右侧，再按新的组合键" />
+                                        </StackPanel>
+                                        <views:HotkeyRecorderControl
+                                            Grid.Column="1"
+                                            Name="Recorder"
+                                            Width="272"
+                                            DisplayText="{Binding HotkeyDisplay}" />
+                                    </Grid>
+
+                                    <Border Classes="line" />
+
+                                    <Grid
+                                        Classes="row"
+                                        ColumnDefinitions="*,Auto">
+                                        <StackPanel Classes="label">
+                                            <TextBlock
+                                                Classes="name"
+                                                Text="长按判定阈值（毫秒）" />
+                                            <TextBlock
+                                                Classes="note"
+                                                Text="按住超过这个时间才算长按，可填 50 到 3000" />
+                                        </StackPanel>
+                                        <NumericUpDown
+                                            Grid.Column="1"
+                                            Width="136"
+                                            VerticalAlignment="Center"
+                                            Value="{Binding HoldThresholdMs}"
+                                            Minimum="0"
+                                            Maximum="99999"
+                                            Increment="50"
+                                            FormatString="0"
+                                            AutomationProperties.Name="长按判定阈值（毫秒）" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Classes="card">
+                                <Grid
+                                    Classes="row"
+                                    ColumnDefinitions="*,Auto">
+                                    <StackPanel Classes="label">
+                                        <TextBlock
+                                            Classes="name"
+                                            Text="当前麦克风" />
+                                        <TextBlock
+                                            Classes="note"
+                                            Text="这里只显示，不能更改" />
+                                    </StackPanel>
+                                    <TextBlock
+                                        Grid.Column="1"
+                                        MaxWidth="272"
+                                        Text="{Binding CurrentDeviceName}"
+                                        ToolTip.Tip="{Binding CurrentDeviceName}"
+                                        TextTrimming="CharacterEllipsis"
+                                        VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- 识别 -->
+                    <StackPanel IsVisible="{Binding #EngineTab.IsSelected}">
+                        <TextBlock
+                            Classes="title"
+                            Text="识别" />
+                        <StackPanel Spacing="16">
+                            <Border Classes="card">
+                                <Grid
+                                    Classes="row"
+                                    ColumnDefinitions="*,Auto">
+                                    <TextBlock
+                                        Classes="name"
+                                        Margin="0,6,0,0"
+                                        Text="识别引擎" />
+
+                                    <!-- 这一档能录多久。**紧贴下拉框、随选择当场变**，不是通用说明区：
+                                    60 秒掉到 25 秒是换档最扎眼的差别，不写出来，
+                                    用户撞上去看到的是「话说了一半没了」。 -->
+                                    <StackPanel
+                                        Grid.Column="1"
+                                        Width="288"
+                                        Spacing="8">
+                                        <ComboBox
+                                            x:Name="EngineBox"
+                                            HorizontalAlignment="Stretch"
+                                            ItemsSource="{Binding Engines}"
+                                            ItemTemplate="{StaticResource OptionTemplate}"
+                                            SelectedItem="{Binding Engine}"
+                                            AutomationProperties.Name="识别引擎" />
+                                        <TextBlock
+                                            Classes="note"
+                                            Text="{Binding EngineCeilingHint}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <Border Classes="card">
+                                <StackPanel>
+                                    <Grid
+                                        Classes="row"
+                                        ColumnDefinitions="*,Auto">
+                                        <StackPanel Classes="label">
+                                            <TextBlock
+                                                Classes="name"
+                                                Text="模型目录" />
+                                            <TextBlock
+                                                Classes="note"
+                                                Text="模型文件所在的文件夹" />
+                                        </StackPanel>
+                                        <TextBox
+                                            Grid.Column="1"
+                                            Width="288"
+                                            VerticalAlignment="Center"
+                                            Text="{Binding ModelDir}"
+                                            AutomationProperties.Name="模型目录" />
+                                    </Grid>
+
+                                    <Border Classes="line" />
+
+                                    <!-- 精简包不带权重，程序能给的只有一个地址。用可选中的文本，照抄得出来才算给到了。 -->
+                                    <StackPanel
+                                        Margin="16,12"
+                                        Spacing="4">
+                                        <TextBlock
+                                            Classes="name"
+                                            Text="模型下载地址" />
+                                        <SelectableTextBlock
+                                            Text="{Binding ModelDownloadUrl}"
+                                            Margin="-4,0"
+                                            Padding="4,2"
+                                            FontSize="13"
+                                            TextWrapping="Wrap"
+                                            AutomationProperties.Name="模型下载地址" />
+                                        <TextBlock
+                                            Classes="note"
+                                            Text="选中后按 Ctrl + C 复制，到浏览器里打开" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- 上屏 -->
+                    <StackPanel IsVisible="{Binding #OutputTab.IsSelected}">
+                        <TextBlock
+                            Classes="title"
+                            Text="上屏" />
+                        <StackPanel Spacing="16">
+                            <Border Classes="card">
+                                <StackPanel>
+                                    <Grid
+                                        Classes="row"
+                                        ColumnDefinitions="*,Auto">
+                                        <StackPanel Classes="label">
+                                            <TextBlock
+                                                Classes="name"
+                                                Text="上屏方式" />
+                                            <TextBlock
+                                                Classes="note"
+                                                Text="识别出的文字怎样送进当前窗口" />
+                                        </StackPanel>
+                                        <ComboBox
+                                            Grid.Column="1"
+                                            x:Name="OutputModeBox"
+                                            Width="176"
+                                            VerticalAlignment="Center"
+                                            ItemsSource="{Binding OutputModes}"
+                                            ItemTemplate="{StaticResource OptionTemplate}"
+                                            SelectedItem="{Binding OutputMode}"
+                                            AutomationProperties.Name="上屏方式" />
+                                    </Grid>
+
+                                    <Border Classes="line" />
+
+                                    <Grid
+                                        Classes="row"
+                                        ColumnDefinitions="*,Auto">
+                                        <StackPanel Classes="label">
+                                            <TextBlock
+                                                Classes="name"
+                                                Text="恢复剪贴板" />
+                                            <TextBlock
+                                                Classes="note"
+                                                Text="上屏后把剪贴板还原成原来的内容" />
+                                        </StackPanel>
+                                        <ToggleSwitch
+                                            Grid.Column="1"
+                                            IsChecked="{Binding RestoreClipboard}"
+                                            AutomationProperties.Name="恢复剪贴板" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Classes="card">
+                                <StackPanel>
+                                    <Grid
+                                        Classes="row"
+                                        ColumnDefinitions="*,Auto">
+                                        <StackPanel Classes="label">
+                                            <TextBlock
+                                                Classes="name"
+                                                Text="清理句末标点" />
+                                            <TextBlock
+                                                Classes="note"
+                                                Text="上屏前去掉末尾的标点" />
+                                        </StackPanel>
+                                        <ToggleSwitch
+                                            Grid.Column="1"
+                                            IsChecked="{Binding TrimTrailingPunctuation}"
+                                            AutomationProperties.Name="清理句末标点" />
+                                    </Grid>
+
+                                    <Border Classes="line" />
+
+                                    <Grid
+                                        Classes="row"
+                                        ColumnDefinitions="*,Auto"
+                                        IsEnabled="{Binding TrimTrailingPunctuation}">
+                                        <StackPanel Classes="label">
+                                            <TextBlock
+                                                Classes="name"
+                                                Text="末尾标点最多清理（字符）" />
+                                            <TextBlock
+                                                Classes="note"
+                                                Text="开启上一项后才起作用" />
+                                        </StackPanel>
+                                        <NumericUpDown
+                                            Grid.Column="1"
+                                            x:Name="TrimMaxCharsBox"
+                                            Width="136"
+                                            VerticalAlignment="Center"
+                                            Value="{Binding TrimPunctuationMaxChars}"
+                                            Minimum="0"
+                                            Maximum="99"
+                                            Increment="1"
+                                            FormatString="0"
+                                            AutomationProperties.Name="末尾标点最多清理（字符）" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 两档都显示这个开关，但它只对 Qwen3 档起作用。行为按档变就得有一行字说出来：
+                            不说的话，用户在默认档上开来关去看不出任何差别，只会以为是坏的。 -->
+                            <Border Classes="card">
+                                <Grid
+                                    Classes="row"
+                                    ColumnDefinitions="*,Auto">
+                                    <StackPanel Classes="label">
+                                        <TextBlock
+                                            Classes="name"
+                                            Text="中文数字转阿拉伯数字" />
+                                        <TextBlock
+                                            Classes="note"
+                                            Text="只对 Qwen3-ASR 有效。SenseVoice 自带数字转换，不受此开关影响" />
+                                    </StackPanel>
+                                    <ToggleSwitch
+                                        Grid.Column="1"
+                                        IsChecked="{Binding ChineseNumberItn}"
+                                        AutomationProperties.Name="中文数字转阿拉伯数字" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- 转写。录音存档那两项（saveAudio / saveDir）**刻意不上界面**：功能尚未实现，
+                    眼下勾了不产生任何文件，摆一个没用的开关比不摆更糟。配置字段仍在 config.json 里原样往返。 -->
+                    <StackPanel IsVisible="{Binding #TranscriptTab.IsSelected}">
+                        <TextBlock
+                            Classes="title"
+                            Text="转写" />
+
+                        <!-- 路径可能很长，输入框独占一行。 -->
+                        <Border Classes="card">
+                            <StackPanel
+                                Margin="16,12,16,16"
+                                Spacing="12">
+
+                                <!-- 留空的去处要在界面上说出来，否则用户不知道空着时文件落在哪。 -->
+                                <StackPanel Spacing="2">
+                                    <TextBlock
+                                        Classes="name"
+                                        Text="转写结果保存位置" />
+                                    <TextBlock
+                                        Classes="note"
+                                        Text="留空则存到程序目录下的 transcripts 文件夹" />
+                                </StackPanel>
+                                <Grid
+                                    ColumnDefinitions="*,Auto"
+                                    ColumnSpacing="8">
+                                    <TextBox
+                                        x:Name="TranscriptDirBox"
+                                        Text="{Binding TranscriptDir}"
+                                        AutomationProperties.Name="转写结果保存位置" />
+                                    <Button
+                                        Grid.Column="1"
+                                        Content="浏览…"
+                                        VerticalAlignment="Stretch"
+                                        Click="OnBrowseTranscriptDirClicked" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 通用 -->
+                    <StackPanel IsVisible="{Binding #GeneralTab.IsSelected}">
+                        <TextBlock
+                            Classes="title"
+                            Text="通用" />
+                        <Border Classes="card">
+                            <StackPanel>
+                                <Grid
+                                    Classes="row"
+                                    ColumnDefinitions="*,Auto">
+                                    <StackPanel Classes="label">
+                                        <TextBlock
+                                            Classes="name"
+                                            Text="开机自启" />
+                                        <TextBlock
+                                            Classes="note"
+                                            Text="登录 Windows 后自动启动 lisscribe" />
+                                    </StackPanel>
+                                    <ToggleSwitch
+                                        Grid.Column="1"
+                                        IsChecked="{Binding AutoStart}"
+                                        AutomationProperties.Name="开机自启" />
+                                </Grid>
+
+                                <Border Classes="line" />
+
+                                <Grid
+                                    Classes="row"
+                                    ColumnDefinitions="*,Auto">
+                                    <StackPanel Classes="label">
+                                        <TextBlock
+                                            Classes="name"
+                                            Text="日志级别" />
+                                        <TextBlock
+                                            Classes="note"
+                                            Text="排查问题时可调到最详细" />
+                                    </StackPanel>
+                                    <ComboBox
+                                        Grid.Column="1"
+                                        x:Name="LogLevelBox"
+                                        Width="176"
+                                        VerticalAlignment="Center"
+                                        ItemsSource="{Binding LogLevels}"
+                                        ItemTemplate="{StaticResource OptionTemplate}"
+                                        SelectedItem="{Binding LogLevel}"
+                                        AutomationProperties.Name="日志级别" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Panel>
+            </ScrollViewer>
+        </DockPanel>
+
+        <!-- 底部操作栏。错误放在这里，停在哪一页都看得见。 -->
+        <Border
+            Grid.Row="1"
+            Grid.ColumnSpan="2"
+            Background="{DynamicResource NavBrush}"
+            BorderBrush="{DynamicResource LineBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="24,16">
             <Grid
-                Grid.Row="6"
-                Grid.Column="1"
                 ColumnDefinitions="*,Auto"
-                ColumnSpacing="6">
-                <TextBox
-                    Grid.Column="0"
-                    x:Name="TranscriptDirBox"
-                    Text="{Binding TranscriptDir}" />
-                <Button
+                ColumnSpacing="24">
+
+                <!-- 异常消息可能很长，最多占三行，全文看悬停提示。 -->
+                <TextBlock
+                    Text="{Binding LastError}"
+                    ToolTip.Tip="{Binding LastError}"
+                    Foreground="{DynamicResource ErrorBrush}"
+                    FontSize="13"
+                    LineHeight="18"
+                    TextWrapping="Wrap"
+                    MaxLines="3"
+                    TextTrimming="CharacterEllipsis"
+                    VerticalAlignment="Center"
+                    IsVisible="{Binding LastError, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+                <StackPanel
                     Grid.Column="1"
-                    Content="浏览…"
-                    Click="OnBrowseTranscriptDirClicked" />
+                    Classes="actions"
+                    Orientation="Horizontal"
+                    VerticalAlignment="Center"
+                    Spacing="8">
+                    <Button
+                        Content="取消"
+                        IsCancel="True"
+                        Click="OnCancelClicked" />
+                    <Button
+                        Classes="accent"
+                        Content="保存"
+                        IsDefault="True"
+                        Click="OnSaveClicked" />
+                </StackPanel>
             </Grid>
-
-            <!-- 留空的去处要在界面上说出来，否则用户不知道空着时文件落在哪。 -->
-            <TextBlock
-                Grid.Row="7"
-                Grid.Column="1"
-                Text="留空则存到程序目录下的 transcripts 文件夹"
-                FontSize="11"
-                Opacity="0.65"
-                TextWrapping="Wrap" />
-            <TextBlock
-                Grid.Row="8"
-                Grid.Column="0"
-                Text="当前麦克风"
-                VerticalAlignment="Center" />
-            <TextBlock
-                Grid.Row="8"
-                Grid.Column="1"
-                Text="{Binding CurrentDeviceName}"
-                VerticalAlignment="Center" />
-
-            <TextBlock
-                Grid.Row="9"
-                Grid.Column="0"
-                Text="上屏方式"
-                VerticalAlignment="Center" />
-            <!-- 选项走 ItemsSource 给字符串，**绝不能写成内联的 ComboBoxItem**：
-            SelectedItem 绑的是 string 属性，拿控件对象当选项则永不相等——
-            进来时框里空白，出去时把 "Avalonia.Controls.ComboBoxItem" 写回属性。 -->
-            <ComboBox
-                Grid.Row="9"
-                Grid.Column="1"
-                x:Name="OutputModeBox"
-                ItemsSource="{Binding OutputModes}"
-                SelectedItem="{Binding OutputMode}"
-                HorizontalAlignment="Stretch" />
-
-            <TextBlock
-                Grid.Row="10"
-                Grid.Column="0"
-                Text="末尾标点最多清理（字符）"
-                VerticalAlignment="Center" />
-            <NumericUpDown
-                Grid.Row="10"
-                Grid.Column="1"
-                Value="{Binding TrimPunctuationMaxChars}"
-                Minimum="0"
-                Maximum="99"
-                Increment="1"
-                FormatString="0" />
-
-            <TextBlock
-                Grid.Row="11"
-                Grid.Column="0"
-                Text="日志级别"
-                VerticalAlignment="Center" />
-            <ComboBox
-                Grid.Row="11"
-                Grid.Column="1"
-                x:Name="LogLevelBox"
-                ItemsSource="{Binding LogLevels}"
-                SelectedItem="{Binding LogLevel}"
-                HorizontalAlignment="Stretch" />
-
-            <CheckBox
-                Grid.Row="12"
-                Grid.Column="1"
-                Content="上屏后恢复剪贴板原内容"
-                IsChecked="{Binding RestoreClipboard}" />
-
-            <CheckBox
-                Grid.Row="13"
-                Grid.Column="1"
-                Content="清理句末标点"
-                IsChecked="{Binding TrimTrailingPunctuation}" />
-
-            <CheckBox
-                Grid.Row="14"
-                Grid.Column="1"
-                Content="中文数字转阿拉伯数字"
-                IsChecked="{Binding ChineseNumberItn}" />
-
-            <!-- 两档都显示这个开关，但它只对 Qwen3 档起作用。行为按档变就得有一行字说出来
-            ——与上面那句「这一档能录多久」同一个理由：不说的话，用户在默认档上勾来勾去
-            看不出任何差别，只会以为是坏的。 -->
-            <TextBlock
-                Grid.Row="15"
-                Grid.Column="1"
-                Text="默认档的数字转换由模型自带，此开关不影响它"
-                FontSize="11"
-                Opacity="0.65"
-                TextWrapping="Wrap" />
-
-            <CheckBox
-                Grid.Row="16"
-                Grid.Column="1"
-                Content="开机自启"
-                IsChecked="{Binding AutoStart}" />
-        </Grid>
-
-        <TextBlock
-            Text="{Binding LastError}"
-            Foreground="#FF6B6B"
-            TextWrapping="Wrap"
-            IsVisible="{Binding LastError,
-            Converter={x:Static ObjectConverters.IsNotNull}}" />
-
-        <StackPanel
-            Orientation="Horizontal"
-            HorizontalAlignment="Right"
-            Spacing="8">
-            <Button
-                Content="取消"
-                Click="OnCancelClicked" />
-            <Button
-                Content="保存"
-                Click="OnSaveClicked"
-                IsDefault="True" />
-        </StackPanel>
-    </StackPanel>
+        </Border>
+    </Grid>
 </Window>

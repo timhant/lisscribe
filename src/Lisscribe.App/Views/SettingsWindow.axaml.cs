@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Data.Converters;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform.Storage;
@@ -7,8 +9,8 @@ using Lisscribe.App.ViewModels;
 namespace Lisscribe.App.Views;
 
 /// <summary>
-/// 配置窗。逻辑都在 <see cref="SettingsViewModel"/> 里，这里只做三件事：接线录制控件、
-/// 把保存的成败反馈给用户、关窗。
+/// 配置窗。逻辑都在 <see cref="SettingsViewModel"/> 里，这里只做四件事：接线录制控件、
+/// 切页、把保存的成败反馈给用户、关窗。
 /// </summary>
 /// <remarks>
 /// 录制期间必须暂停热键，否则用户把热键改成 <c>Ctrl+Alt+Space</c> 时一按就开始录音；本窗口不认识
@@ -16,6 +18,10 @@ namespace Lisscribe.App.Views;
 /// </remarks>
 public sealed partial class SettingsWindow : Window
 {
+    /// <summary>下拉框选项的显示名转换，只供显示，选中值不经过它。</summary>
+    public static readonly IValueConverter OptionName =
+        new FuncValueConverter<string?, string>(SettingsViewModel.OptionDisplayName);
+
     private readonly SettingsViewModel _viewModel;
 
     private readonly Action _pauseHotkey;
@@ -53,6 +59,29 @@ public sealed partial class SettingsWindow : Window
         Recorder.RecordingStarted += (_, _) => _pauseHotkey();
         Recorder.RecordingFinished += (_, _) => _resumeHotkey();
         Recorder.RecordingCompleted += (_, e) => _viewModel.ApplyRecordedHotkey(e.Modifiers, e.MainKey);
+
+        // 必须在 InitializeComponent 之后挂：载入 XAML 时导航会先选中第一页，那时 Recorder 还没取到。
+        Nav.SelectionChanged += (_, _) => OnPageChanged();
+        AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
+    }
+
+    /// <summary>切页时取消录制并回到页首：录制控件被藏起来就收不到按键，热键会一直停在暂停态。</summary>
+    private void OnPageChanged()
+    {
+        Recorder.CancelRecording();
+        PageScroller.Offset = default;
+    }
+
+    /// <summary>录制时 Esc 只取消录制。走隧道抢在「取消」按钮之前，焦点不在录制按钮上时也拦得住。</summary>
+    private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || !Recorder.IsRecording)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        Recorder.CancelRecording();
     }
 
     /// <summary>

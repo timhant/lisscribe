@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
@@ -22,6 +23,13 @@ public sealed partial class HotkeyRecorderControl : UserControl
     public static readonly StyledProperty<string> DisplayTextProperty =
         AvaloniaProperty.Register<HotkeyRecorderControl, string>(
             nameof(DisplayText), defaultValue: string.Empty);
+
+    /// <summary>把「Ctrl + Alt + Space」拆成一枚枚键帽，只管显示，按钮的 Content 仍是整串字。</summary>
+    public static readonly IValueConverter KeyCaps =
+        new FuncValueConverter<string?, string[]>(text => text?.Split(" + ") ?? []);
+
+    /// <summary>录制中挂在按钮上的样式类，外观的变化全由它触发。</summary>
+    private const string RecordingClass = "recording";
 
     private const string RecordingPrompt = "请按下组合键（Esc 取消）";
 
@@ -79,6 +87,7 @@ public sealed partial class HotkeyRecorderControl : UserControl
         RecordingStarted?.Invoke(this, EventArgs.Empty);
 
         _isRecording = true;
+        RecordButton.Classes.Add(RecordingClass);
         RecordButton.Content = RecordingPrompt;
         RecordButton.Focus();
     }
@@ -134,6 +143,7 @@ public sealed partial class HotkeyRecorderControl : UserControl
     private void StopRecording()
     {
         _isRecording = false;
+        RecordButton.Classes.Remove(RecordingClass);
         RecordButton.Content = DisplayText;
         RecordingFinished?.Invoke(this, EventArgs.Empty);
     }

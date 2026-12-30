@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
@@ -240,6 +241,146 @@ public sealed class SettingsWindowBindingTests : IDisposable
             }
         });
     }
+
+    /// <summary>
+    /// 分页之后，**不论停在哪一页，每个控件都得在逻辑树里**：页面若改成切到才创建，
+    /// 没打开过的那几页就没有绑定，也找不到控件。
+    /// </summary>
+    [Fact]
+    public void EveryPage_KeepsEveryNamedControlInTheLogicalTree()
+    {
+        WithWindow((_, window) =>
+        {
+            var nav = NavOf(window);
+
+            // 阳性对照：没有五页可切，下面的循环就是空转。
+            Assert.Equal(5, nav.ItemCount);
+
+            for (var page = 0; page < nav.ItemCount; page++)
+            {
+                nav.SelectedIndex = page;
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+                var names = window.GetLogicalDescendants().OfType<Control>().Select(c => c.Name).ToList();
+
+                foreach (var name in (string[])["Recorder", "EngineBox", "OutputModeBox", "LogLevelBox", "TranscriptDirBox"])
+                {
+                    Assert.Single(names, n => n == name);
+                }
+            }
+        });
+    }
+
+    /// <summary>每次只显示一页，且显示的正是导航选中的那一页。</summary>
+    [Fact]
+    public void SelectingAPage_ShowsThatPageOnly()
+    {
+        WithWindow((_, window) =>
+        {
+            string[] owners = ["Recorder", "EngineBox", "OutputModeBox", "TranscriptDirBox", "LogLevelBox"];
+
+            for (var page = 0; page < owners.Length; page++)
+            {
+                NavOf(window).SelectedIndex = page;
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+                var visible = owners.Where(
+                    name => window.GetLogicalDescendants().OfType<Control>()
+                        .Single(c => c.Name == name).IsEffectivelyVisible);
+
+                Assert.Equal([owners[page]], visible);
+            }
+        });
+    }
+
+    /// <summary>录音上限的提示须随下拉框当场变，不等保存。</summary>
+    [Fact]
+    public void PickingAnEngine_ChangesTheCeilingHintOnScreen()
+    {
+        WithWindow((vm, window) =>
+        {
+            var before = vm.EngineCeilingHint;
+            Assert.Contains(window.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == before);
+
+            ComboBoxNamed(window, "EngineBox").SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+            Assert.NotEqual(before, vm.EngineCeilingHint);
+            Assert.Contains(window.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == vm.EngineCeilingHint);
+            Assert.DoesNotContain(window.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == before);
+        });
+    }
+
+    /// <summary>没开「清理句末标点」时，字数那一项填了也没用，故须置灰。</summary>
+    [Fact]
+    public void TheTrimLimit_IsDisabled_WhileTrimmingIsOff()
+    {
+        WithWindow((vm, window) =>
+        {
+            var box = Assert.Single(
+                window.GetLogicalDescendants().OfType<NumericUpDown>(), b => b.Name == "TrimMaxCharsBox");
+
+            vm.TrimTrailingPunctuation = true;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.True(box.IsEffectivelyEnabled);
+
+            vm.TrimTrailingPunctuation = false;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.False(box.IsEffectivelyEnabled);
+        });
+    }
+
+    /// <summary>
+    /// 录制时 Esc 只取消录制，再按一次才关窗。焦点不在录制按钮上时也须如此，
+    /// 故这里从窗口本身发键，绕开录制控件自己的那道拦截。
+    /// </summary>
+    [Fact]
+    public void Escape_CancelsTheRecordingFirst_AndOnlyThenClosesTheWindow()
+    {
+        WithWindow((_, window) =>
+        {
+            var recorder = StartRecording(window);
+
+            PressEscape(window);
+            Assert.False(recorder.IsRecording);
+            Assert.True(window.IsVisible);
+
+            PressEscape(window);
+            Assert.False(window.IsVisible);
+        });
+    }
+
+    /// <summary>录到一半切页，录制控件就看不见了，不取消的话热键会一直停在暂停态。</summary>
+    [Fact]
+    public void SwitchingPagesMidRecording_CancelsTheRecording()
+    {
+        WithWindow((_, window) =>
+        {
+            var recorder = StartRecording(window);
+
+            NavOf(window).SelectedIndex = 1;
+
+            Assert.False(recorder.IsRecording);
+        });
+    }
+
+    private static ListBox NavOf(Window window) =>
+        Assert.Single(window.GetLogicalDescendants().OfType<ListBox>(), box => box.Name == "Nav");
+
+    private static HotkeyRecorderControl StartRecording(Window window)
+    {
+        var recorder = Assert.Single(window.GetLogicalDescendants().OfType<HotkeyRecorderControl>());
+
+        recorder.FindControl<Button>("RecordButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        // 阳性对照：不先真进到录制态，后面「已取消」的断言就是空的。
+        Assert.True(recorder.IsRecording);
+
+        return recorder;
+    }
+
+    private static void PressEscape(Window window) =>
+        window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
 
     private string ConfigPath => Path.Combine(_dir, "config.json");
 

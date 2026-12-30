@@ -1,11 +1,80 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:Lisscribe.App.Views"
              x:Class="Lisscribe.App.Views.HotkeyRecorderControl">
+
+  <!-- 颜色写死在本文件而不引用配置窗的样式资源：本控件须能单独摆进任何窗口。 -->
+  <UserControl.Styles>
+
+    <!-- 平时：Content 仍是「Ctrl + Alt + Space」这串字，模板把它拆成一枚枚键帽来画。 -->
+    <Style Selector="Button#RecordButton">
+      <Setter Property="MinHeight" Value="48" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="#1E1E1E" />
+      <Setter Property="BorderBrush" Value="#7A7A7A" />
+      <Setter Property="ContentTemplate">
+        <DataTemplate x:DataType="x:String">
+          <ItemsControl ItemsSource="{Binding Converter={x:Static views:HotkeyRecorderControl.KeyCaps}}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <!-- 四个修饰键全按上时一行放不下，折行而不截断。 -->
+                <WrapPanel ItemSpacing="6" LineSpacing="6" ItemsAlignment="Center" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <!-- 底边加厚，看着像一枚按键。 -->
+                <Border MinWidth="32"
+                        Padding="10,4,10,3"
+                        CornerRadius="5"
+                        Background="#454545"
+                        BorderBrush="#6A6A6A"
+                        BorderThickness="1,1,1,3">
+                  <TextBlock Text="{Binding}"
+                             FontFamily="Consolas, Microsoft YaHei UI"
+                             FontSize="14"
+                             FontWeight="SemiBold"
+                             Foreground="#FFFFFF"
+                             HorizontalAlignment="Center" />
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </DataTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button#RecordButton:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#232323" />
+      <Setter Property="BorderBrush" Value="#A0A0A0" />
+    </Style>
+
+    <!-- 录制中：绿框绿字，换成一句提示。 -->
+    <Style Selector="Button#RecordButton.recording">
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="ContentTemplate">
+        <DataTemplate x:DataType="x:String">
+          <TextBlock Text="{Binding}"
+                     Foreground="#5BDB5B"
+                     TextWrapping="Wrap"
+                     TextAlignment="Center" />
+        </DataTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button#RecordButton.recording /template/ ContentPresenter">
+      <Setter Property="Background" Value="#16301A" />
+      <Setter Property="BorderBrush" Value="#32CD32" />
+    </Style>
+  </UserControl.Styles>
+
   <!-- 录制期间这个按钮要吃下所有按键，故它必须能拿到焦点。
        Focusable 默认就是 true，写出来是为了让「拿不到焦点就录不到键」这件事有个落点。 -->
   <Button Name="RecordButton"
           Focusable="True"
           HorizontalAlignment="Stretch"
           HorizontalContentAlignment="Center"
+          VerticalContentAlignment="Center"
+          AutomationProperties.Name="录制组合键"
           Click="OnRecordClicked" />
 </UserControl>

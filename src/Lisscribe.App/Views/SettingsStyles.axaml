@@ -1,0 +1,201 @@
+<Styles
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- 配置窗与重启确认窗共用的样式。只由这两个窗口引用，不进 App.axaml，免得波及悬浮条。
+    底色与强调色取自悬浮条：胶囊底 #1E1E1E，录音态绿 LimeGreen（#32CD32）。 -->
+    <Styles.Resources>
+
+        <SolidColorBrush x:Key="WindowBrush" Color="#1E1E1E" />
+        <SolidColorBrush x:Key="NavBrush" Color="#181818" />
+        <SolidColorBrush x:Key="CardBrush" Color="#282828" />
+        <SolidColorBrush x:Key="LineBrush" Color="#383838" />
+        <SolidColorBrush x:Key="TextBrush" Color="#F2F2F2" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#ABABAB" />
+        <SolidColorBrush x:Key="AccentBrush" Color="#32CD32" />
+        <SolidColorBrush x:Key="WarningBrush" Color="#FFB454" />
+        <SolidColorBrush x:Key="ErrorBrush" Color="#FF8080" />
+
+        <!-- 以下是 Fluent 主题的画刷键。在窗口这一层覆盖它们，各控件的悬停、按下、聚焦态便一并换色，
+        不必逐个改模板。绿底上一律用深色字，白字在这种绿上对比度只有约 2:1。 -->
+        <SolidColorBrush x:Key="AccentButtonBackground" Color="#32CD32" />
+        <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#5BDB5B" />
+        <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#28A428" />
+        <SolidColorBrush x:Key="AccentButtonForeground" Color="#0C1F0C" />
+        <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#0C1F0C" />
+        <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#0C1F0C" />
+
+        <SolidColorBrush x:Key="ButtonBackground" Color="#333333" />
+        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#404040" />
+        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#2C2C2C" />
+        <SolidColorBrush x:Key="ButtonForeground" Color="#F2F2F2" />
+
+        <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#32CD32" />
+        <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#5BDB5B" />
+        <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#28A428" />
+        <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#0C1F0C" />
+        <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#0C1F0C" />
+        <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#0C1F0C" />
+
+        <SolidColorBrush x:Key="TextControlBackground" Color="#1E1E1E" />
+        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#232323" />
+        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1A1A1A" />
+        <SolidColorBrush x:Key="TextControlBorderBrush" Color="#7A7A7A" />
+        <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#A0A0A0" />
+        <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#32CD32" />
+        <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="#1E1E1E" />
+        <SolidColorBrush x:Key="TextControlBorderBrushDisabled" Color="#7A7A7A" />
+        <SolidColorBrush x:Key="TextControlForegroundDisabled" Color="#F2F2F2" />
+        <SolidColorBrush x:Key="RepeatButtonBackgroundDisabled" Color="#1E1E1E" />
+        <SolidColorBrush x:Key="RepeatButtonBorderBrushDisabled" Color="#7A7A7A" />
+        <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#1F7A1F" />
+
+        <SolidColorBrush x:Key="ComboBoxBackground" Color="#1E1E1E" />
+        <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#232323" />
+        <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#1A1A1A" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#7A7A7A" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#A0A0A0" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#A0A0A0" />
+        <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#2C2C2C" />
+        <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#4A4A4A" />
+        <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="#3A3A3A" />
+        <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed" Color="#333333" />
+        <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#24452A" />
+        <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="#2C5533" />
+        <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed" Color="#24452A" />
+    </Styles.Resources>
+
+    <!-- 雅黑须排第一：排在 Segoe UI 之后时实测仍会回落到繁体字形，「启」「关」会写成另一种样子。 -->
+    <Style Selector="Window">
+        <Setter Property="Background" Value="{DynamicResource WindowBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="FontFamily" Value="Microsoft YaHei UI, Microsoft YaHei, Segoe UI" />
+        <Setter Property="FontSize" Value="14" />
+    </Style>
+
+    <!-- 文字层级：页标题 20，设置项 14，说明 12。 -->
+    <Style Selector="TextBlock.title">
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Margin" Value="0,0,0,16" />
+    </Style>
+    <Style Selector="TextBlock.name">
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.note">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="LineHeight" Value="18" />
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <!-- 卡片，内含一到多行设置项。 -->
+    <Style Selector="Border.card">
+        <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="Border.line">
+        <Setter Property="Height" Value="1" />
+        <Setter Property="Background" Value="{DynamicResource LineBrush}" />
+    </Style>
+
+    <!-- 一行设置项：左边名称与说明，右边控件。 -->
+    <Style Selector="Grid.row">
+        <Setter Property="Margin" Value="16,12" />
+        <Setter Property="MinHeight" Value="40" />
+        <Setter Property="ColumnSpacing" Value="24" />
+    </Style>
+    <Style Selector="Grid.row > StackPanel.label">
+        <Setter Property="Spacing" Value="2" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Grid.row:disabled > :is(Control)">
+        <Setter Property="Opacity" Value="0.45" />
+    </Style>
+
+    <!-- 各类控件的统一尺寸。 -->
+    <Style Selector="Button">
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="16,0" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.accent">
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="StackPanel.actions > Button">
+        <Setter Property="MinWidth" Value="88" />
+    </Style>
+    <Style Selector="ComboBox">
+        <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <!-- 键盘聚焦时 Fluent 默认铺一层系统蓝，换成与输入框一致的绿框。 -->
+    <Style Selector="ComboBox:focus-visible /template/ Border#HighlightBackground">
+        <Setter Property="Background" Value="#1A1A1A" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="TextBox">
+        <Setter Property="CornerRadius" Value="4" />
+    </Style>
+
+    <!-- 开关不显示 On / Off，开合看颜色与圆钮位置。Fluent 给它的最小宽度是 154，不清零就贴不到右边。 -->
+    <Style Selector="ToggleSwitch">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Width" Value="40" />
+        <Setter Property="OnContent" Value="{x:Null}" />
+        <Setter Property="OffContent" Value="{x:Null}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="ClipToBounds" Value="False" />
+        <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+
+    <!-- 默认的焦点框按整个控件画，会被上面的窄宽度裁掉一半，故改成沿着开关外缘画一圈。 -->
+    <Style Selector="ToggleSwitch:focus-visible /template/ Border#OuterBorder, ToggleSwitch:focus-visible /template/ Border#SwitchKnobBounds">
+        <Setter Property="BoxShadow" Value="0 0 0 2 #282828, 0 0 0 4 #F2F2F2" />
+    </Style>
+
+    <!-- 左侧导航。选中项左边一条绿线，图标同色。 -->
+    <Style Selector="ListBox.nav">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="8,16" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0,0,0,4" />
+        <Setter Property="Height" Value="40" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem Border.mark">
+        <Setter Property="Width" Value="3" />
+        <Setter Property="Height" Value="16" />
+        <Setter Property="CornerRadius" Value="1.5" />
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem Path">
+        <Setter Property="Width" Value="18" />
+        <Setter Property="Height" Value="18" />
+        <Setter Property="Stroke" Value="{DynamicResource MutedBrush}" />
+        <Setter Property="StrokeThickness" Value="1.4" />
+        <Setter Property="StrokeLineCap" Value="Round" />
+        <Setter Property="StrokeJoin" Value="Round" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="#242424" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem:selected /template/ ContentPresenter">
+        <Setter Property="Background" Value="#2C2C2C" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem:selected Border.mark">
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem:selected Path">
+        <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+    </Style>
+</Styles>
