@@ -6,6 +6,8 @@ Windows 纯离线中文语音输入。按住热键说话，松手即上屏。
 [![许可：MIT](https://img.shields.io/badge/许可-MIT-blue.svg)](LICENSE)
 ![Windows x64](https://img.shields.io/badge/平台-Windows%20x64-lightgrey)
 
+![用法示意：按住热键说话，松手，文字上屏](docs/images/usage.gif)
+
 ## 特点
 
 - **离线**：识别全在本机 CPU，运行不联网。
@@ -29,7 +31,15 @@ Windows 纯离线中文语音输入。按住热键说话，松手即上屏。
 1. 解压，运行 `Lisscribe.App.exe`。
 2. 按住 `Ctrl + Alt + Space` 说话，松手上屏。
 
+屏幕右下角示其状态：
+
+![悬浮条：录音中、倒数、识别中、转写中](docs/images/overlay.png)
+
 程序驻于托盘，右键可开设置、转写录音、暂停热键、查看日志。
+
+| 改热键 | 改上屏方式 |
+| --- | --- |
+| ![设置窗热键页](docs/images/settings-hotkey.png) | ![设置窗上屏页](docs/images/settings-output.png) |
 
 上屏方式默认「模拟键入」，可改「剪贴板粘贴」。Windows Terminal、VS Code 等含终端之程序，一律用粘贴，以防丢字。
 
