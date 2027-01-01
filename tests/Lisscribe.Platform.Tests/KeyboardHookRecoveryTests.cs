@@ -172,7 +172,7 @@ public sealed class KeyboardHookRecoveryTests : IDisposable
     {
         var hook = StartHook(TimeSpan.FromMilliseconds(50));
         var before = hook.CurrentHookHandle;
-        Thread.Sleep(200);
+        WaitForBaseline();
 
         _api.HookIsGone = true;
         _api.PressSilently(VK_A);
@@ -223,7 +223,7 @@ public sealed class KeyboardHookRecoveryTests : IDisposable
     {
         // 扫到第一个就停的话，其余键的「按过」会留到下一轮，一次打字能误报好几轮。
         var hook = StartHook(TimeSpan.FromMilliseconds(50));
-        Thread.Sleep(200);
+        WaitForBaseline();
 
         _api.PressSilently(VK_A);
         _api.PressSilently(VK_OEM_2);
@@ -284,6 +284,10 @@ public sealed class KeyboardHookRecoveryTests : IDisposable
 
     private void KeyUp(ushort code) => _api.Deliver(_hook!, code, isKeyDown: false);
 
+    /// <summary>首轮扫描只取基线，此前按的键不算证据。各轮不重叠，故第二轮一开始，基线必已取好。</summary>
+    private void WaitForBaseline() =>
+        Assert.True(WaitFor(() => _api.ScansStarted >= 2), "自检没有跑起来");
+
     private static bool WaitFor(Func<bool> condition)
     {
         var elapsed = Stopwatch.StartNew();
@@ -317,6 +321,8 @@ internal sealed class FakeHookApi : IKeyboardHookApi
 
     private readonly List<int> _installThreads = [];
 
+    private int _scansStarted;
+
     private User32.HookProc? _callback;
 
     private nint _nextHandle = 0x1000;
@@ -332,6 +338,12 @@ internal sealed class FakeHookApi : IKeyboardHookApi
     public IReadOnlyCollection<ushort> Queried
     {
         get { lock (_gate) { return [.. _queried]; } }
+    }
+
+    /// <summary>扫描开始过几轮。A 键不是修饰键，只有扫描会问它，每轮恰好一次。</summary>
+    public int ScansStarted
+    {
+        get { lock (_gate) { return _scansStarted; } }
     }
 
     public int UnreadPresses
@@ -367,6 +379,11 @@ internal sealed class FakeHookApi : IKeyboardHookApi
         lock (_gate)
         {
             _queried.Add(virtualKey);
+
+            if (virtualKey == 0x41)
+            {
+                _scansStarted++;
+            }
 
             var state = _down.Contains(virtualKey) ? 0x8000 : 0;
 
