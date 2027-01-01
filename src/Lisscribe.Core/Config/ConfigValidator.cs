@@ -64,7 +64,9 @@ public static class ConfigValidator
 
             if (config.Hotkey.HoldThresholdMs is < MinHoldThresholdMs or > MaxHoldThresholdMs)
             {
-                errors.Add($"holdThresholdMs 须在 {MinHoldThresholdMs}–{MaxHoldThresholdMs} 之间");
+                errors.Add(
+                    $"长按判定阈值须在 {MinHoldThresholdMs} 到 {MaxHoldThresholdMs} 毫秒之间，" +
+                    $"当前为 {config.Hotkey.HoldThresholdMs}");
             }
         }
 
@@ -76,13 +78,13 @@ public static class ConfigValidator
             if (!AsrEngines.IsSupported(config.Asr.Engine))
             {
                 errors.Add(
-                    $"asr.engine 只支持 {string.Join(" / ", AsrEngines.All.Select(e => $"\"{e}\""))}，" +
+                    $"识别引擎（asr.engine）只支持 {string.Join(" / ", AsrEngines.All.Select(e => $"\"{e}\""))}，" +
                     $"\"{config.Asr.Engine}\" 尚未实现");
             }
 
             if (config.Asr.Provider != "cpu")
             {
-                errors.Add($"目前只支持 asr.provider = \"cpu\"，\"{config.Asr.Provider}\" 尚未实现");
+                errors.Add($"推理后端（asr.provider）目前只支持 \"cpu\"，\"{config.Asr.Provider}\" 尚未实现");
             }
         }
 
@@ -90,12 +92,14 @@ public static class ConfigValidator
         {
             if (config.Output.Mode is not ("SendInput" or "Clipboard"))
             {
-                errors.Add($"output.mode 须为 \"SendInput\" 或 \"Clipboard\"，实为 \"{config.Output.Mode}\"");
+                errors.Add(
+                    $"上屏方式（output.mode）须为 \"SendInput\" 或 \"Clipboard\"，实为 \"{config.Output.Mode}\"");
             }
 
             if (config.Output.TrimPunctuationMaxChars < 0)
             {
-                errors.Add("trimPunctuationMaxChars 不得为负");
+                errors.Add(
+                    $"末尾标点最多清理的字符数不能小于 0，当前为 {config.Output.TrimPunctuationMaxChars}");
             }
         }
 

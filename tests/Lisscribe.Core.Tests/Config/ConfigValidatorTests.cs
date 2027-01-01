@@ -73,7 +73,8 @@ public sealed class ConfigValidatorTests
         var result = ConfigValidator.Validate(config);
 
         Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, e => e.Contains("holdThresholdMs"));
+        // 这句会原样显示在配置窗里，须用窗上的字段名，不许冒出配置文件里的键名。
+        Assert.Equal([$"长按判定阈值须在 50 到 3000 毫秒之间，当前为 {ms}"], result.Errors);
     }
 
     [Fact]
@@ -91,7 +92,27 @@ public sealed class ConfigValidatorTests
     {
         var config = Default with { Output = Default.Output with { TrimPunctuationMaxChars = -1 } };
 
-        Assert.False(ConfigValidator.Validate(config).IsValid);
+        var result = ConfigValidator.Validate(config);
+
+        Assert.False(result.IsValid);
+        Assert.Equal(["末尾标点最多清理的字符数不能小于 0，当前为 -1"], result.Errors);
+    }
+
+    [Fact]
+    public void Validate_ErrorsOnlyReachableByEditingTheFile_NameBothTheFieldAndItsKey()
+    {
+        // 这几项在配置窗里选不出非法值，只会来自手改 config.json，故中文名与键名都要给。
+        var config = Default with
+        {
+            Asr = Default.Asr with { Engine = "Whisper", Provider = "cuda" },
+            Output = Default.Output with { Mode = "Telepathy" },
+        };
+
+        Assert.Collection(
+            ConfigValidator.Validate(config).Errors,
+            e => Assert.StartsWith("识别引擎（asr.engine）", e),
+            e => Assert.StartsWith("推理后端（asr.provider）", e),
+            e => Assert.StartsWith("上屏方式（output.mode）", e));
     }
 
     [Fact]

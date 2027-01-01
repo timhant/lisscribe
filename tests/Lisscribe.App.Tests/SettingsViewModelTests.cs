@@ -473,7 +473,8 @@ public sealed class SettingsViewModelTests : IDisposable
 
         Assert.False(ok);
         Assert.NotNull(error);
-        Assert.Contains("holdThresholdMs", error);
+        Assert.Contains("长按判定阈值", error);
+        Assert.DoesNotContain("holdThresholdMs", error);
         Assert.False(File.Exists(ConfigPath));
     }
 

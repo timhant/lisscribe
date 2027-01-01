@@ -58,8 +58,12 @@ Then:
 3. Hold `Ctrl + Alt + Space`, talk, release
 
 It lives in the tray. Right-click for settings, to pause the hotkey, to transcribe a recording
-file, or to open the log and model folders. Hotkey, text-delivery method, recording limit and
-where transcripts are saved are all configurable.
+file, or to open the log and model folders. Hotkey, text-delivery method, model tier and where
+transcripts are saved are all configurable.
+
+Text is delivered by simulated typing (模拟键入) unless you switch 上屏方式 to clipboard paste
+(剪贴板粘贴). Terminals such as Windows Terminal, and editors with one built in such as VS Code, are
+always pasted into, because simulated typing can lose characters there.
 
 The bundled weights keep their own licences, which are **not** this project's MIT — one of them is
 not an open-source licence at all. Full texts ship inside those zips; see [Licence](#licence).
@@ -79,7 +83,7 @@ Timings are measured on one machine and will differ on yours.
 
 To get the high-accuracy tier:
 `powershell -ExecutionPolicy Bypass -File scripts\fetch-models.ps1 -Engine qwen3`,
-then switch the engine to `Qwen3Asr` in settings. **Switching tiers needs a restart**; the app
+then set 识别引擎 (recognition engine) to `Qwen3-ASR（高精度）` in settings. **Switching tiers needs a restart**; the app
 will ask.
 
 ## Transcribing a recording
@@ -119,7 +123,7 @@ models\sense-voice\{model.int8.onnx, tokens.txt}
 models\qwen3-asr\{conv_frontend.onnx, encoder.int8.onnx, decoder.int8.onnx, tokenizer\}
 ```
 
-To keep them elsewhere, change "model directory" in settings, or set the environment variable
+To keep them elsewhere, change 模型目录 (model directory) in settings, or set the environment variable
 `LISSCRIBE_MODEL_DIR` (the variable wins).
 
 ## Build from source
@@ -194,7 +198,10 @@ zips and live here as [`licenses/FunASR-MODEL_LICENSE.txt`](licenses/FunASR-MODE
 3. 按住 `Ctrl + Alt + Space` 说话，松开上屏
 
 程序常驻托盘。右键托盘图标可以打开配置窗、转写录音文件、暂停热键、打开日志与模型目录。
-热键、上屏方式、录音时长、转写稿存在哪里，都在配置窗里改。
+热键、上屏方式、识别引擎、转写稿存在哪里，都在配置窗里改。
+
+「上屏方式」默认是「模拟键入」，也可以改成「剪贴板粘贴」。Windows Terminal 这类终端，以及 VS Code
+这类内嵌终端的编辑器，一律改用粘贴，因为模拟键入在那里可能丢字。
 
 随包的权重各有各的许可，与本项目的 MIT **不是一回事**，其中一档**根本不是开源许可**。
 许可全文就在那两个包里，另见下面「许可」。
@@ -213,7 +220,7 @@ zips and live here as [`licenses/FunASR-MODEL_LICENSE.txt`](licenses/FunASR-MODE
 耗时是本机实测，换台机器会变。
 
 取高精度档：`powershell -ExecutionPolicy Bypass -File scripts\fetch-models.ps1 -Engine qwen3`，
-然后在配置窗里把识别引擎换成 `Qwen3Asr`。**换档要重启程序**，程序会问你一句。
+然后在配置窗里把「识别引擎」换成「Qwen3-ASR（高精度）」。**换档要重启程序**，程序会问你一句。
 
 ## 转写录音文件
 
