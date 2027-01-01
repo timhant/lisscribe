@@ -6,6 +6,7 @@
     x:Class="Lisscribe.App.Views.SettingsWindow"
     x:DataType="vm:SettingsViewModel"
     Title="lisscribe 设置"
+    Icon="/Assets/lisscribe.ico"
     Width="720"
     Height="520"
     WindowStartupLocation="CenterScreen"

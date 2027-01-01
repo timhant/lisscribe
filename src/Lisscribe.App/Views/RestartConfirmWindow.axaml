@@ -3,6 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     x:Class="Lisscribe.App.Views.RestartConfirmWindow"
     Title="lisscribe"
+    Icon="/Assets/lisscribe.ico"
     Width="440"
     SizeToContent="Height"
     WindowStartupLocation="CenterScreen"
